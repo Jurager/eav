@@ -109,6 +109,18 @@ Translator::for($attribute)->fill([
 ])->save();
 ```
 
+## Labels from lang files
+
+`labels()` takes the labels from the application's lang files, so translators keep them next to the other texts. It works on `Translator::for()` and on the attribute, group, and enum builders:
+
+```php
+// lang/en/base.php: ['attributes' => ['product' => ['color' => 'Color']], 'units' => ['kg' => ['label' => 'Kilogram', 'short_name' => 'kg']]]
+Schema::attribute('color', 'product')->type('select')->labels('base.attributes.product.color')->create();
+Translator::for($unit)->labels('base.units.kg')->save();
+```
+
+Every known locale whose lang files have the key gets a label; a locale without it gets none, the fallback locale is not used. The value is the label itself, or an array of `label` with optional `short_name`, `hint`, and `placeholder`.
+
 ## Batch setting labels
 
 Pass unsaved label builders to `Translator::batch()` for bulk updates:

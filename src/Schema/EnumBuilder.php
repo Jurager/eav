@@ -10,6 +10,7 @@ use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\AttributeEnum;
 use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Eav\Schema\Repositories\EnumRepository;
+use Jurager\Eav\Translation\Concerns\QueuesLabelsFromLang;
 
 /**
  * Fluent builder for a single attribute enum (select option) definition.
@@ -18,7 +19,9 @@ use Jurager\Eav\Schema\Repositories\EnumRepository;
  */
 class EnumBuilder extends Fluent
 {
-    /** @var list<array{locale_id: int, label: string}> */
+    use QueuesLabelsFromLang;
+
+    /** @var list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}> */
     private array $translations = [];
 
     public function __construct(

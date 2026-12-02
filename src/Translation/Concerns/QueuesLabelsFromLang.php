@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Jurager\Eav\Translation\Concerns;
+
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Lang;
+
+/**
+ * Queue labels kept in the application's lang files.
+ */
+trait QueuesLabelsFromLang
+{
+    /**
+     * Queue the label of every locale whose lang files have the key, without falling back to another locale.
+     *
+     * The value is the label, or an array of `label` with optional `short_name`, `hint` and `placeholder`.
+     */
+    public function labels(string $key): static
+    {
+        foreach ($this->locales->all() as $localeId => $locale) {
+            if (! Lang::hasForLocale($key, $locale)) {
+                continue;
+            }
+
+            $value = Lang::get($key, [], $locale);
+            $translation = is_array($value) ? Arr::only($value, ['label', 'short_name', 'hint', 'placeholder']) : ['label' => $value];
+
+            $this->translations[] = ['locale_id' => $localeId, ...$translation];
+        }
+
+        return $this;
+    }
+}

@@ -12,6 +12,7 @@ use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Registries\AttributeTypeRegistry;
 use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Eav\Schema\Repositories\AttributeRepository;
+use Jurager\Eav\Translation\Concerns\QueuesLabelsFromLang;
 
 /**
  * Fluent builder for a single attribute definition.
@@ -31,7 +32,9 @@ use Jurager\Eav\Schema\Repositories\AttributeRepository;
  */
 class AttributeBuilder extends Fluent
 {
-    /** @var list<array{locale_id: int, label: string}> */
+    use QueuesLabelsFromLang;
+
+    /** @var list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}> */
     private array $translations = [];
 
     /** @var list<string> */

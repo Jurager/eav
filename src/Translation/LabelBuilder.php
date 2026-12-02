@@ -7,14 +7,17 @@ namespace Jurager\Eav\Translation;
 use Illuminate\Database\Eloquent\Model;
 use Jurager\Eav\Exceptions\FluentBuilderException;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Translation\Concerns\QueuesLabelsFromLang;
 
 /**
  * Fluent builder for the translated labels of a single model.
  */
 class LabelBuilder
 {
-    /** @var list<array{locale_id: int, label: string}> */
-    private array $labels = [];
+    use QueuesLabelsFromLang;
+
+    /** @var list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}> */
+    private array $translations = [];
 
     private bool $partial = false;
 
@@ -31,7 +34,7 @@ class LabelBuilder
     {
         $localeId = $this->locales->find($locale) ?? throw FluentBuilderException::unknownLocale($locale);
 
-        $this->labels[] = ['locale_id' => $localeId, 'label' => $label];
+        $this->translations[] = ['locale_id' => $localeId, 'label' => $label];
 
         return $this;
     }
@@ -43,7 +46,7 @@ class LabelBuilder
      */
     public function fill(array $translations): static
     {
-        $this->labels = [...$this->labels, ...$translations];
+        $this->translations = [...$this->translations, ...$translations];
 
         return $this;
     }
@@ -61,11 +64,11 @@ class LabelBuilder
     /**
      * Get the model and queued labels without saving them.
      *
-     * @return array{0: Model, 1: list<array{locale_id: int, label: string}>}
+     * @return array{0: Model, 1: list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}>}
      */
     public function build(): array
     {
-        return [$this->model, $this->labels];
+        return [$this->model, $this->translations];
     }
 
     /**
@@ -73,6 +76,6 @@ class LabelBuilder
      */
     public function save(): void
     {
-        $this->repository->save($this->model, $this->labels, $this->partial);
+        $this->repository->save($this->model, $this->translations, $this->partial);
     }
 }

@@ -9,6 +9,7 @@ use Jurager\Eav\Exceptions\FluentBuilderException;
 use Jurager\Eav\Models\AttributeGroup;
 use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Eav\Schema\Repositories\GroupRepository;
+use Jurager\Eav\Translation\Concerns\QueuesLabelsFromLang;
 
 /**
  * Fluent builder for a single attribute group definition.
@@ -17,7 +18,9 @@ use Jurager\Eav\Schema\Repositories\GroupRepository;
  */
 class GroupBuilder extends Fluent
 {
-    /** @var list<array{locale_id: int, label: string}> */
+    use QueuesLabelsFromLang;
+
+    /** @var list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}> */
     private array $translations = [];
 
     public function __construct(
