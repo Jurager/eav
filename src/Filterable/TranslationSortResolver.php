@@ -6,7 +6,7 @@ namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Jurager\Eav\Concerns\HasTranslations;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Filterable\Contracts\SortResolver;
@@ -20,12 +20,17 @@ class TranslationSortResolver implements SortResolver
      */
     public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
     {
-        if (! $query instanceof Builder || $field !== 'translations.label' || ! in_array(HasTranslations::class, class_uses_recursive($model), true)) {
+        if (! $query instanceof Builder || $field !== 'translations.label' || ! $model->isRelation('translations')) {
             return false;
         }
 
         $translationsClass = Eav::$entityTranslationModel;
         $translations = new $translationsClass;
+        $relation = $model->translations();
+
+        if (! $relation instanceof MorphToMany || $relation->getTable() !== $translations->getTable()) {
+            return false;
+        }
 
         $codes = $this->locales->get();
         $localeId = empty($codes) ? null : $this->locales->find($codes[0]);
