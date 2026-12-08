@@ -10,6 +10,7 @@ use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Registries\AttributeRegistry;
 use Jurager\Filterable\Contracts\FieldResolver;
 use Jurager\Filterable\Contracts\RelationResolver;
+use Jurager\Filterable\Exceptions\InvalidBetweenOperandException;
 use Jurager\Filterable\Support\FilterOperator;
 
 class AttributeFilterResolver implements FieldResolver, RelationResolver
@@ -125,6 +126,14 @@ class AttributeFilterResolver implements FieldResolver, RelationResolver
 
             if (in_array($op, [FilterOperator::In, FilterOperator::Nin], true) && ! is_array($operand)) {
                 $operand = array_values(array_filter(explode(',', (string) $operand), static fn ($v): bool => $v !== ''));
+            }
+
+            if (in_array($op, [FilterOperator::Between, FilterOperator::NotBetween], true)) {
+                $operand = is_array($operand) ? array_values($operand) : array_map('trim', explode(',', (string) $operand));
+
+                if (count($operand) !== 2 || in_array('', $operand, true)) {
+                    throw new InvalidBetweenOperandException($op->value);
+                }
             }
 
             $conditions[] = [$op->value, $operand];

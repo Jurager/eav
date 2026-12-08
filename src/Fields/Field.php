@@ -64,6 +64,17 @@ abstract class Field
         return $value;
     }
 
+    /**
+     * Turn a filter value into what stored values are compared with, or null when the type cannot hold it.
+     */
+    public function comparable(mixed $value): mixed
+    {
+        // Decided by the column, so that field types of an application are covered too.
+        $numeric = in_array($this->column(), [AttributeStorage::Float, AttributeStorage::Integer], true);
+
+        return $numeric && ! is_numeric($value) ? null : $this->cast($value);
+    }
+
     public function resolve(mixed $rawValue, ?Attributable $entity = null): mixed
     {
         return $rawValue;

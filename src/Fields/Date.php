@@ -6,6 +6,7 @@ namespace Jurager\Eav\Fields;
 
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
+use DateTimeInterface;
 use Exception;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Enums\AttributeStorage;
@@ -64,6 +65,12 @@ class Date extends Field
     public function indexType(): IndexType
     {
         return IndexType::Date;
+    }
+
+    /** Compared in the form dates are stored in, whatever way the filter writes them. */
+    public function comparable(mixed $value): ?string
+    {
+        return is_string($value) || $value instanceof DateTimeInterface ? $this->normalize($value) : null;
     }
 
     /**

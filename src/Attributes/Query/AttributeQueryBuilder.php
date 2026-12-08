@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Exceptions\InvalidFilterValueException;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Registries\AttributeRegistry;
@@ -32,7 +33,7 @@ class AttributeQueryBuilder
     ) {}
 
     /**
-     * Build a matching entity ID query, or null when no match is possible.
+     * Build a matching entity ID query, or null when there is nothing to constrain by.
      */
     public function subquery(string $code, mixed $value = null, string $operator = '=', ?int $localeId = null): ?Builder
     {
@@ -46,7 +47,10 @@ class AttributeQueryBuilder
             $value = $this->coerceEnum($field, $operator, $value);
 
             if ($this->isUnmatchableEnum($operator, $value)) {
-                return null;
+                // Excluding unknown options excludes nothing, asking for them matches nothing.
+                return in_array(FilterOperator::fromAlias($operator), [FilterOperator::Ne, FilterOperator::Nin, FilterOperator::NotBetween], true)
+                    ? null
+                    : Eav::$entityAttributeModel::query()->select('entity_id')->whereKey([]);
             }
         } else {
             $value = $this->coercePlain($field, $operator, $value);
@@ -100,7 +104,7 @@ class AttributeQueryBuilder
     }
 
     /**
-     * Check if enum condition is guaranteed to return no results.
+     * Check if the condition names no existing enum option.
      */
     private function isUnmatchableEnum(string $operator, mixed $value): bool
     {
@@ -124,11 +128,24 @@ class AttributeQueryBuilder
             return $value;
         }
 
-        if (in_array($operator, ['in', 'nin'], true)) {
-            return array_map(fn ($v) => $field->cast($v), (array) $value);
+        if (in_array($operator, ['in', 'nin', 'between', 'not_between'], true)) {
+            return array_map(fn ($v) => $this->coerceOperand($field, $operator, $v), (array) $value);
         }
 
-        return $field->cast($value);
+        return $this->coerceOperand($field, $operator, $value);
+    }
+
+    /**
+     * Coerce one value of a plain field, refusing one its type cannot be compared with.
+     */
+    private function coerceOperand(Field $field, string $operator, mixed $value): mixed
+    {
+        // `like` matches the stored text, so it takes any string.
+        if ($value === null || $operator === 'like') {
+            return $field->cast($value);
+        }
+
+        return $field->comparable($value) ?? throw InvalidFilterValueException::for($field->attribute()->code);
     }
 
     /**
