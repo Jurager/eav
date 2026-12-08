@@ -159,6 +159,8 @@ $region->label(); // 'Европа' for a Russian request, null for a German one
 
 Labels are removed when the model is deleted. A model using `SoftDeletes` keeps them until it is force deleted. Deleting rows with a query builder, such as `Region::query()->delete()`, fires no model events and leaves the labels.
 
+A model that also uses `jurager/filterable` sorts by label with `sort=translations.label`, in the request's locale. Leave `translations.label` out of `$sortable`: a listed field is ordered as a plain column.
+
 ## Validating translations
 
 Add the `HasTranslationRules` trait to a form request that accepts translations:

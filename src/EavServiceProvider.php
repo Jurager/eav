@@ -24,6 +24,7 @@ use Jurager\Eav\Filterable\AttributeEntityTypeFilterResolver;
 use Jurager\Eav\Filterable\AttributeEnumUsageResolver;
 use Jurager\Eav\Filterable\AttributeFilterResolver;
 use Jurager\Eav\Filterable\AttributeSortResolver;
+use Jurager\Eav\Filterable\TranslationSortResolver;
 use Jurager\Eav\Media\MediaCollectionResolver;
 use Jurager\Eav\Media\MediaObserver;
 use Jurager\Eav\Observers\AttributeEnumObserver;
@@ -113,6 +114,7 @@ class EavServiceProvider extends ServiceProvider
     {
         $this->app->scoped(AttributeFilterResolver::class);
         $this->app->scoped(AttributeSortResolver::class);
+        $this->app->scoped(TranslationSortResolver::class);
         $this->app->singleton(AttributeEnumUsageResolver::class);
         $this->app->singleton(AttributeEntityTypeFilterResolver::class);
         $this->app->singleton(RelationFilterResolver::class);
@@ -120,6 +122,7 @@ class EavServiceProvider extends ServiceProvider
         $this->app->tag([
             AttributeFilterResolver::class,
             AttributeSortResolver::class,
+            TranslationSortResolver::class,
             AttributeEnumUsageResolver::class,
             AttributeEntityTypeFilterResolver::class,
         ], FilterableServiceProvider::RESOLVER_TAG);
