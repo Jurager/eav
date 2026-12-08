@@ -87,22 +87,22 @@ class AttributeEnumUsageResolver implements RelationResolver
         }
 
         $entity = new $entityClass;
-        $field = $this->scopeField($entity);
+        $fields = $this->scopeFields($entity);
 
-        return $field === null ? null : $entity->newQuery()->filter([$field => $conditions]);
+        // Conditions of one `and` group are alternatives: matching through any field is enough.
+        return $fields === [] ? null : $entity->newQuery()->filter(['and' => [array_fill_keys($fields, $conditions)]]);
     }
 
     /**
-     * Find the field the entity declares as its hierarchical scope.
+     * Find the fields the entity declares as its hierarchical scope.
+     *
+     * @return list<string>
      */
-    private function scopeField(Model $entity): ?string
+    private function scopeFields(Model $entity): array
     {
-        foreach ($entity->filterableFields() as $field => $operators) {
-            if (in_array(self::SCOPE_OPERATOR, (array) $operators, true)) {
-                return $field;
-            }
-        }
-
-        return null;
+        return array_keys(array_filter(
+            $entity->filterableFields(),
+            static fn (array|string $operators): bool => in_array(self::SCOPE_OPERATOR, (array) $operators, true),
+        ));
     }
 }
