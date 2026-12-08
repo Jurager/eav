@@ -108,7 +108,7 @@ Category::whereAttribute('code', 'electronics', 'tree')->get();
 
 ## Request filters
 
-On a model that uses `jurager/filterable`, attribute codes work as fields of the request filter and sort: `filter[color]=red`, `filter[parent.color]=red`, `sort=-weight`.
+On a model that uses `jurager/filterable`, attribute codes work as fields of the request filter and sort: `filter[color]=red`, `filter[parent.color]=red`, `sort=-weight`. An attribute of a related entity needs the model's `$filterable` to declare some field of that relation, such as `parent.id`; `jurager/filterable` ignores a key naming any other relation.
 
 To let a caller filter and sort by some attributes only, limit the query with `filterableBy()`:
 
