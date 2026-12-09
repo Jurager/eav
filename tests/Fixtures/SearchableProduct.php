@@ -6,10 +6,14 @@ namespace Jurager\Eav\Tests\Fixtures;
 
 use Jurager\Eav\Concerns\HasSearchableAttributes;
 use Jurager\Eav\Search\Index\Index;
+use Jurager\Filterable\Concerns\HasFilterable;
 
 class SearchableProduct extends Product
 {
+    use HasFilterable;
     use HasSearchableAttributes;
+
+    protected array $filterable = ['parent.id' => ['eq']];
 
     public function getEntityType(): string
     {

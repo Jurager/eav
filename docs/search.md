@@ -392,6 +392,8 @@ To filter by an attribute of a related entity, such as `category.color`, add the
 
 The resolver looks up the matching related records in the database and filters by their keys. Declare the key filterable in `searchIndex()`: the foreign key for a belongs-to relation, or `{relation}.{key}` for other relations. A filter matching more records than `eav.search.relation_limit` is rejected.
 
+The model also has to use `jurager/filterable`'s `HasFilterable` and declare a field of the relation in `$filterable`, such as `category.id`. Looking a relation up calls the model method of that name, so the resolver ignores every other key.
+
 ## Custom field types
 
 A custom field is indexed as text. Override `indexType()` and `toIndex()` to change that:

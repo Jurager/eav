@@ -16,9 +16,6 @@ use Jurager\Filterable\Support\FilterOperator;
 
 /**
  * Resolve a filter on a related entity's attribute (`category.color`) into a list of related ids.
- *
- * Opt in through `eav.search.resolvers`. The index must declare the relation's key filterable:
- * the foreign key itself for a belongs-to (`category_id`), `{relation}.{key}` otherwise (`categories.category_id`).
  */
 class RelationFilterResolver implements FilterResolver
 {
@@ -33,7 +30,7 @@ class RelationFilterResolver implements FilterResolver
 
         [$relation, $attribute] = explode('.', $name, 2);
 
-        if (! preg_match('/^\w+$/', $relation) || ! $model->isRelation($relation)) {
+        if (! preg_match('/^\w+$/', $relation) || ! $this->declares($model, $relation) || ! $model->isRelation($relation)) {
             return null;
         }
 
@@ -68,6 +65,17 @@ class RelationFilterResolver implements FilterResolver
             $resolvedKey,
             [FilterOperator::In->value => $ids],
         ];
+    }
+
+    /**
+     * Looking a relation up calls the model method of that name, so only relations in `$filterable` are looked up.
+     */
+    private function declares(Model $model, string $relation): bool
+    {
+        return method_exists($model, 'filterableFields') && array_any(
+            $model->filterableFields(),
+            static fn (array|string $config, int|string $field): bool => str_starts_with(is_int($field) ? $config : $field, "{$relation}."),
+        );
     }
 
     /**

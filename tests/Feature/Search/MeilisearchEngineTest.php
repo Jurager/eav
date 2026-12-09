@@ -562,6 +562,15 @@ class MeilisearchEngineTest extends SearchTestCase
         SearchableProduct::search()->filter(['parent' => ['sku' => 'AB']])->paginate();
     }
 
+    public function test_the_relation_resolver_ignores_a_relation_filterable_does_not_declare(): void
+    {
+        config(['eav.search.resolvers' => [RelationFilterResolver::class]]);
+
+        $this->expectExceptionMessage('field [delete.sku] is not part of the search index');
+
+        SearchableProduct::search()->filter(['delete' => ['sku' => 'AB']])->paginate();
+    }
+
     public function test_the_relation_resolver_turns_a_related_attribute_into_ids(): void
     {
         config(['eav.search.resolvers' => [RelationFilterResolver::class]]);
