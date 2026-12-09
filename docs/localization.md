@@ -189,7 +189,7 @@ class StoreRegionRequest extends FormRequest
 }
 ```
 
-`translationRules()` requires an array of translations with existing `locale_id` values and at least one non-empty label. Pass `required: false` to make the array optional. `extra` sets the rules of other fields of each translation, or replaces the rules of `label`:
+`translationRules()` requires an array of translations with existing `locale_id` values and at least one non-empty label. Pass `required: false` to make the array optional: a request can leave it out, but not send `null`. `extra` sets the rules of other fields of each translation, or replaces the rules of `label`:
 
 ```php
 ...$this->translationRules(extra: ['short_name' => ['nullable', 'string', 'max:30']]),

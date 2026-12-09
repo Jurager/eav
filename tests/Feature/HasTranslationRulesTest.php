@@ -6,6 +6,7 @@ namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\Route;
 use Jurager\Eav\Models\Locale;
+use Jurager\Eav\Tests\Fixtures\OptionalTranslationsRequest;
 use Jurager\Eav\Tests\Fixtures\TranslationsRequest;
 
 class HasTranslationRulesTest extends FeatureTestCase
@@ -22,6 +23,7 @@ class HasTranslationRulesTest extends FeatureTestCase
         $this->fr = $this->createLocale('fr');
 
         Route::post('/translations', fn (TranslationsRequest $request) => response()->noContent());
+        Route::post('/optional-translations', fn (OptionalTranslationsRequest $request) => response()->noContent());
     }
 
     public function test_translations_with_one_label_pass(): void
@@ -35,6 +37,25 @@ class HasTranslationRulesTest extends FeatureTestCase
     public function test_translations_are_required(): void
     {
         $this->postJson('/translations', [])->assertJsonValidationErrors('translations');
+    }
+
+    public function test_optional_translations_can_be_left_out(): void
+    {
+        $this->postJson('/optional-translations', [])->assertNoContent();
+    }
+
+    public function test_optional_translations_cannot_be_null(): void
+    {
+        $this->postJson('/optional-translations', ['translations' => null])->assertJsonValidationErrors('translations');
+    }
+
+    public function test_optional_translations_are_validated_when_sent(): void
+    {
+        $this->postJson('/optional-translations', ['translations' => [['locale_id' => $this->en->id, 'label' => 'Color']]])
+            ->assertNoContent();
+
+        $this->postJson('/optional-translations', ['translations' => [['locale_id' => $this->en->id, 'label' => '']]])
+            ->assertJsonValidationErrors(['translations' => 'At least one translation must have a non-empty label.']);
     }
 
     public function test_at_least_one_label_is_required(): void

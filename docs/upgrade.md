@@ -3,6 +3,12 @@ title: Upgrade guide
 weight: 95
 ---
 
+## Upgrading from 1.0.24
+
+`translationRules(required: false)` no longer accepts `translations: null`. It used to pass validation, and a controller that gave `$data['translations']` to `Translator::for($model)->fill()` failed with a `TypeError`. A request that leaves the key out is not affected.
+
+A client that sends `null` for "no translations" now gets a 422 and has to leave the key out.
+
 ## Upgrading from 1.0.14
 
 Labels of models with `HasTranslations` now follow the same rule as attribute values: the requested locale or nothing.

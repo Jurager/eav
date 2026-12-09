@@ -13,6 +13,7 @@ trait HasTranslationRules
 {
     /**
      * Rules for `translations`: existing locales and at least one non-empty label.
+     * With $required false the key may be left out, but not sent as null.
      * $extra sets the rules of other fields of each translation, or replaces those of `label`.
      *
      * @param  array<string, mixed>  $extra
@@ -22,7 +23,7 @@ trait HasTranslationRules
     {
         $rules = [
             'translations' => [
-                $required ? 'required' : 'nullable',
+                $required ? 'required' : 'sometimes',
                 'array',
                 function ($attribute, $value, $fail) {
                     if (! empty($value) && ! collect($value)->contains(fn ($t) => filled($t['label'] ?? null))) {
