@@ -44,8 +44,12 @@ class EntityValues
      */
     public function of(array $attributeIds): Collection
     {
-        if (($loaded = $this->loaded()) !== null) {
-            return $loaded->whereIn('attribute_id', $attributeIds)->values();
+        if ($attributeIds === []) {
+            return new EloquentCollection;
+        }
+
+        if (($loaded = $this->loaded($attributeIds)) !== null) {
+            return $loaded->values();
         }
 
         return $this->query()
@@ -119,15 +123,21 @@ class EntityValues
     /**
      * Get loaded values, preferring variant values over inherited ones.
      *
+     * @param  list<int|string>|null  $attributeIds
+     *
      * @return Collection<int, Model>|null
      */
-    public function loaded(): ?Collection
+    public function loaded(?array $attributeIds = null): ?Collection
     {
         if (! $this->entity instanceof Model || ! $this->entity->relationLoaded('attribute_values')) {
             return null;
         }
 
         $own = $this->entity->getRelation('attribute_values');
+
+        if ($attributeIds !== null) {
+            $own = $own->whereIn('attribute_id', $attributeIds);
+        }
         $parent = $this->entity->attributeParent();
 
         if (! $parent instanceof Model) {
@@ -143,7 +153,13 @@ class EntityValues
         );
         $overridden = $filled->pluck('attribute_id')->all();
 
-        return $filled->concat($parent->getRelation('attribute_values')->loadMissing('attribute')->filter(
+        $inherited = $parent->getRelation('attribute_values');
+
+        if ($attributeIds !== null) {
+            $inherited = $inherited->whereIn('attribute_id', $attributeIds);
+        }
+
+        return $filled->concat($inherited->loadMissing('attribute')->filter(
             static fn (Model $value): bool => (bool) $value->attribute?->inherit_from_parent
                 && ! in_array($value->attribute_id, $overridden, true),
         ));

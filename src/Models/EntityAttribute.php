@@ -128,10 +128,14 @@ class EntityAttribute extends Model
      */
     public function hasValue(): bool
     {
-        $hasScalar = collect(AttributeStorage::cases())->contains(fn ($column) => $this->getAttribute($column->value) !== null);
+        foreach (AttributeStorage::cases() as $column) {
+            if ($this->getAttribute($column->value) !== null) {
+                return true;
+            }
+        }
 
         // Translations aren't loaded in every context; assume filled rather than force an N+1 lookup.
-        return $hasScalar || ! $this->relationLoaded('translations') || $this->translations->isNotEmpty();
+        return ! $this->relationLoaded('translations') || $this->translations->isNotEmpty();
     }
 
     public function attribute(): BelongsTo

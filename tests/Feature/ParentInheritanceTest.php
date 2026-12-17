@@ -402,4 +402,36 @@ class ParentInheritanceTest extends FeatureTestCase
 
         Relation::morphMap(['searchable_product' => null]);
     }
+    public function test_reading_one_loaded_attribute_does_not_process_unrelated_variant_values(): void
+    {
+        $title = $this->createAttribute($this->type, ['code' => 'title', 'inherit_from_parent' => true]);
+        $note = $this->createAttribute($this->type, ['code' => 'note', 'held_by' => HeldBy::Both]);
+        $parent = $this->createProduct();
+        $parent->eav()->set('title', 'Inherited title')->save('title');
+        $variant = $this->createVariant($parent)->fresh(['attribute_values.attribute', 'parent.attribute_values.attribute']);
+
+        $unrelated = \Mockery::mock(\Jurager\Eav\Models\EntityAttribute::class)->makePartial();
+        $unrelated->setRawAttributes(['attribute_id' => $note->id, 'value_text' => 'Unrelated']);
+        $unrelated->setRelation('attribute', $note);
+        $unrelated->shouldReceive('hasValue')->never();
+        $variant->getRelation('attribute_values')->push($unrelated);
+
+        $reader = $this->app->make(\Jurager\Eav\Attributes\EntityValues::class, ['entity' => $variant]);
+        $rows = $reader->of([$title->id]);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('Inherited title', $rows->first()->value_text);
+        $this->assertSame($parent->id, $rows->first()->entity_id);
+    }
+
+    public function test_reading_no_attribute_ids_does_not_issue_a_query(): void
+    {
+        $reader = $this->app->make(\Jurager\Eav\Attributes\EntityValues::class, ['entity' => $this->createProduct()]);
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->assertCount(0, $reader->of([]));
+        $this->assertSame([], DB::getQueryLog());
+    }
+
 }
