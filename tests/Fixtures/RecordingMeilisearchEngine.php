@@ -79,13 +79,32 @@ class RecordingMeilisearchEngine extends MeilisearchEngine
 
             return [
                 'indexUid' => $query['indexUid'],
-                'hits' => array_slice($result['hits'], $offset, $perPage),
+                'hits' => $this->bound($query, $result['facetStats']) ?? array_slice($result['hits'], $offset, $perPage),
                 'totalHits' => $result['total'],
                 'estimatedTotalHits' => $result['total'],
                 'facetDistribution' => $result['facetDistribution'],
                 'facetStats' => $result['facetStats'],
             ];
         }, $queries)];
+    }
+
+    /**
+     * The hit a search for a bound starts with, or null for any other search.
+     *
+     * @param  array<string, mixed>  $query
+     * @param  array<string, array{min: int|float, max: int|float}>  $stats
+     * @return list<array<string, mixed>>|null
+     */
+    private function bound(array $query, array $stats): ?array
+    {
+        if (($query['attributesToRetrieve'] ?? null) !== []) {
+            return null;
+        }
+
+        [$path, $direction] = explode(':', $query['sort'][0]);
+        $value = $stats[$path][$direction === 'asc' ? 'min' : 'max'] ?? null;
+
+        return [['_rankingScoreDetails' => [$query['sort'][0] => ['order' => 0, 'value' => $value]]]];
     }
 
     /**

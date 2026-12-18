@@ -500,7 +500,6 @@ class MeilisearchEngineTest extends SearchTestCase
 
         $this->assertSame('(prices.retail >= 50) AND (prices.wholesale < 90)', $request['filter']);
         $this->assertSame(['prices.retail:desc'], $request['sort']);
-        $this->assertSame(['prices.retail'], $request['facets']);
 
         $index = Search::index(PricedProduct::class);
         $settings = app(MeilisearchGrammar::class)->compileSettings($index);
@@ -510,6 +509,83 @@ class MeilisearchEngineTest extends SearchTestCase
         $this->assertSame(['id', 'prices'], $settings['sortableAttributes']);
         $this->assertSame($index->find('prices.retail'), $index->find('price.retail'));
         $this->assertSame(['retail' => 10, 'wholesale' => 99], PricedProduct::create(['name' => 'A'])->toSearchableArray()['prices']);
+    }
+
+    public function test_the_bounds_of_a_declared_number_are_told_by_the_first_hits_sorted_by_it(): void
+    {
+        Relation::morphMap(['priced_product' => PricedProduct::class]);
+
+        $this->engine->respond('eav_test_priced', [], stats: ['prices.retail' => ['min' => 10, 'max' => 50]]);
+
+        $results = PricedProduct::search()
+            ->where('prices.retail', '>=', 20)
+            ->where('prices.wholesale', '<', 90)
+            ->sort('-prices.wholesale')
+            ->facets('prices.retail')
+            ->paginate();
+
+        [$main, $lowest, $highest] = $this->engine->queries();
+
+        $this->assertArrayNotHasKey('facets', $main);
+        $this->assertSame(['prices.retail:asc'], $lowest['sort']);
+        $this->assertSame(['prices.retail:desc'], $highest['sort']);
+
+        foreach ([$lowest, $highest] as $request) {
+            $this->assertSame('(prices.wholesale < 90)', $request['filter']);
+            $this->assertSame(1, $request['limit']);
+            $this->assertSame([], $request['attributesToRetrieve']);
+        }
+
+        $this->assertSame(['type' => 'range', 'min' => 10, 'max' => 50], $results->facet('prices.retail'));
+    }
+
+    public function test_bounds_no_hit_has_are_empty(): void
+    {
+        Relation::morphMap(['priced_product' => PricedProduct::class]);
+
+        $results = PricedProduct::search()->facets('prices.retail')->paginate();
+
+        $this->assertCount(3, $this->engine->queries());
+        $this->assertNull($results->facet('prices.retail')['min'] ?? null);
+    }
+
+    public function test_bounds_are_counted_where_a_sort_does_not_tell_them(): void
+    {
+        Relation::morphMap(['priced_product' => PricedProduct::class]);
+
+        PricedProduct::search('boots')->facets('prices.retail')->paginate();
+        SearchableProduct::search()->facets('price')->paginate();
+
+        config(['scout.meilisearch.index-settings' => [
+            PricedProduct::class => ['rankingRules' => ['prices.wholesale:desc', 'words', 'sort']],
+        ]]);
+
+        PricedProduct::search()->facets('prices.retail')->paginate();
+
+        $this->assertSame(
+            [['prices.retail'], ['attributes.price'], ['prices.retail']],
+            array_column($this->engine->queries(), 'facets'),
+        );
+    }
+
+    public function test_a_federated_search_asks_for_bounds_alone(): void
+    {
+        Relation::morphMap(['priced_product' => PricedProduct::class]);
+
+        $this->engine->respond('eav_test_priced', [], stats: ['prices.retail' => ['min' => 10, 'max' => 50]]);
+
+        $results = Search::federated([
+            PricedProduct::search()->facets('prices.retail'),
+            SearchableCategory::search(),
+        ])->paginate();
+
+        [, $facets] = $this->engine->searches;
+
+        $this->assertSame([['prices.retail:asc'], ['prices.retail:desc']], array_column($facets['queries'], 'sort'));
+        $this->assertSame(
+            ['type' => 'range', 'min' => 10, 'max' => 50],
+            $results->facets()['priced_product']['prices.retail'],
+        );
     }
 
     public function test_only_a_plain_key_of_a_keyed_field_is_a_field(): void

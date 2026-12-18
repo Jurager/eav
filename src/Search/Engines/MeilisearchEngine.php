@@ -68,13 +68,14 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
         $partitioned = $search->partition !== null && $perPage > 0;
         $boosted = $search->boosts() !== [] && $perPage > 0;
         $facets = $this->facetPaths($search);
+        $counted = $this->countedFacets($search, $facets);
 
         // Partitioned and boosted hits are fetched on their own; the main request then only counts and facets.
         $requests = ['main' => [
             ...$this->request($search),
             'hitsPerPage' => $partitioned || $boosted ? 0 : $perPage,
             'page' => $partitioned || $boosted ? 1 : $page,
-            ...($facets === [] ? [] : ['facets' => array_values($facets)]),
+            ...($counted === [] ? [] : ['facets' => $counted]),
         ]];
 
         if ($partitioned) {
@@ -197,6 +198,34 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
     }
 
     /**
+     * Paths of the facets whose values are counted.
+     *
+     * @param  array<array-key, string>  $facets
+     * @return list<string>
+     */
+    private function countedFacets(Builder $search, array $facets): array
+    {
+        return array_values(array_filter(
+            $facets,
+            fn (int|string $name): bool => ! $this->startsWithBound($search, $search->filterable((string) $name)),
+            ARRAY_FILTER_USE_KEY,
+        ));
+    }
+
+    /**
+     * Whether the search sorted by a field starts with the bound of its facet.
+     */
+    private function startsWithBound(Builder $search, IndexField $field): bool
+    {
+        return $field->attribute === null
+            && $field->sortable
+            && $field->type->isNumeric()
+            && $search->text() === null
+            && ! isset($search->options['vector'])
+            && $this->grammar->sortDecides($search->definition);
+    }
+
+    /**
      * The queries of a search within a federation: the search itself, or one side of its partition, then
      * one per boosted condition.
      *
@@ -258,7 +287,7 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
 
     /**
      * Requests counting each filtered facet as if its own filter were not applied, so its other values
-     * stay selectable. Keyed `facet:{name}`.
+     * stay selectable, keyed `facet:{name}`, and asking for the bounds a sort tells, keyed `min:{name}` and `max:{name}`.
      *
      * @param  array<array-key, string>  $facets
      * @return array<string, array<string, mixed>>
@@ -270,7 +299,17 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
         foreach ($facets as $name => $path) {
             $field = $search->filterable((string) $name);
 
-            if ($search->constrains($field)) {
+            if ($this->startsWithBound($search, $field)) {
+                $request = [
+                    ...$this->request($search, except: [$field->path]),
+                    'limit' => 1,
+                    'attributesToRetrieve' => [],
+                    'showRankingScoreDetails' => true,
+                ];
+
+                $requests["min:{$name}"] = [...$request, 'sort' => ["{$path}:asc"]];
+                $requests["max:{$name}"] = [...$request, 'sort' => ["{$path}:desc"]];
+            } elseif ($search->constrains($field)) {
                 $requests["facet:{$name}"] = [...$this->request($search, except: [$field->path]), 'limit' => 0, 'facets' => [$path]];
             }
         }
@@ -291,10 +330,27 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
         $found = [];
 
         foreach ($facets as $name => $path) {
-            $found[$name] = $this->facet($search->filterable((string) $name), $path, $scoped["facet:{$name}"] ?? $response);
+            $found[$name] = isset($scoped["min:{$name}"])
+                ? $this->bounds($path, $scoped["min:{$name}"], $scoped["max:{$name}"])
+                : $this->facet($search->filterable((string) $name), $path, $scoped["facet:{$name}"] ?? $response);
         }
 
         return $found;
+    }
+
+    /**
+     * The bounds of a facet, each told by the hit that ranks first on its side.
+     *
+     * @param  array<string, mixed>  $lowest
+     * @param  array<string, mixed>  $highest
+     * @return array{}|array{min: int|float, max: int|float}
+     */
+    private function bounds(string $path, array $lowest, array $highest): array
+    {
+        $min = $lowest['hits'][0]['_rankingScoreDetails']["{$path}:asc"]['value'] ?? null;
+        $max = $highest['hits'][0]['_rankingScoreDetails']["{$path}:desc"]['value'] ?? null;
+
+        return $min === null || $max === null ? [] : ['min' => $min, 'max' => $max];
     }
 
     /**
@@ -313,7 +369,9 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
                 continue;
             }
 
-            $requests["{$position}:main"] = [...$this->request($search), 'limit' => 0, 'facets' => array_values($facets)];
+            if (($counted = $this->countedFacets($search, $facets)) !== []) {
+                $requests["{$position}:main"] = [...$this->request($search), 'limit' => 0, 'facets' => $counted];
+            }
 
             foreach ($this->scopedFacetRequests($search, $facets) as $key => $request) {
                 $requests["{$position}:{$key}"] = $request;
@@ -328,19 +386,19 @@ class MeilisearchEngine extends ScoutMeilisearchEngine implements DerivesIndexSe
         $found = [];
 
         foreach ($searches as $position => $search) {
-            if (! isset($responses["{$position}:main"])) {
+            if (($facets = $this->facetPaths($search)) === []) {
                 continue;
             }
 
-            $scoped = [];
+            $own = [];
 
             foreach ($responses as $key => $response) {
-                if (str_starts_with($key, "{$position}:facet:")) {
-                    $scoped[substr($key, strlen("{$position}:"))] = $response;
+                if (str_starts_with($key, "{$position}:")) {
+                    $own[substr($key, strlen("{$position}:"))] = $response;
                 }
             }
 
-            $found[$search->definition->entityType] = $this->facetData($search, $this->facetPaths($search), $responses["{$position}:main"], $scoped);
+            $found[$search->definition->entityType] = $this->facetData($search, $facets, $own['main'] ?? [], $own);
         }
 
         return $found;

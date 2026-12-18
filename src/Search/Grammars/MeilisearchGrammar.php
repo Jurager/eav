@@ -247,13 +247,7 @@ class MeilisearchGrammar
      */
     public function compileSettings(Index $index): array
     {
-        // What the application configured for Scout comes first: by model class, or by index name.
-        $configured = (array) $this->config->get('scout.meilisearch.index-settings', []);
-
-        $settings = array_replace_recursive(
-            (array) ($configured[$index->model::class] ?? $configured[$index->uid()] ?? []),
-            $index->ownSettings(),
-        );
+        $settings = $this->configured($index);
 
         $derived = [
             'searchableAttributes' => $index->paths(static fn (IndexField $field): bool => $field->searchable),
@@ -284,6 +278,34 @@ class MeilisearchGrammar
         }
 
         return $settings;
+    }
+
+    /**
+     * Whether nothing but a sort orders the hits of a search without text.
+     */
+    public function sortDecides(Index $index): bool
+    {
+        foreach ($this->configured($index)['rankingRules'] ?? ['sort'] as $rule) {
+            if ($rule === 'sort' || str_contains($rule, ':')) {
+                return $rule === 'sort';
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function configured(Index $index): array
+    {
+        // What the application configured for Scout comes first: by model class, or by index name.
+        $configured = (array) $this->config->get('scout.meilisearch.index-settings', []);
+
+        return array_replace_recursive(
+            (array) ($configured[$index->model::class] ?? $configured[$index->uid()] ?? []),
+            $index->ownSettings(),
+        );
     }
 
     /**

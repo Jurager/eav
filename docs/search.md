@@ -232,6 +232,8 @@ $results->facets();
 
 A facet you filter on is counted without its own filter, so its other values stay selectable.
 
+The range of a sortable number the model declares, such as a price, comes from the first hits of the search sorted by it, which costs less than counting its values. With a text query, or with custom ranking rules ahead of `sort`, the values are counted.
+
 To search the values of a facet with many values, use `facetValues()`:
 
 ```php
