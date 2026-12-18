@@ -165,7 +165,11 @@ class AttributeRepository extends Repository
 
         $this->applySort($this->reorder($siblings, $attribute->id, $position));
 
-        return $attribute->fresh();
+        $attribute = $attribute->fresh();
+
+        $this->events->dispatch(new AttributeUpdated($attribute));
+
+        return $attribute;
     }
 
     /**

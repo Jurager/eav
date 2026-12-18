@@ -163,6 +163,22 @@ class SchemaRepositoriesTest extends FeatureTestCase
         Event::assertDispatched(AttributeUpdated::class);
     }
 
+    public function test_sorting_and_attaching_dispatch_updated_events(): void
+    {
+        $type = $this->createAttributeType('text');
+        $attr = $this->attributes->create([
+            'entity_types' => ['product'], 'attribute_type_id' => $type->id, 'code' => 'moved',
+        ]);
+        $group = $this->groups->create(['code' => 'target']);
+
+        $this->attributes->sort($attr, 0);
+        $this->groups->sort($group, 0);
+        $this->groups->attach($group, [$attr->id]);
+
+        Event::assertDispatched(AttributeUpdated::class);
+        Event::assertDispatchedTimes(AttributeGroupUpdated::class, 2);
+    }
+
     public function test_attribute_delete_soft_deletes_attribute(): void
     {
         $type = $this->createAttributeType('text');

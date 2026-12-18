@@ -72,7 +72,11 @@ class GroupRepository extends Repository
 
         $this->applySort($this->reorder($all, $group->id, $position));
 
-        return $group->fresh();
+        $group = $group->fresh();
+
+        $this->events->dispatch(new AttributeGroupUpdated($group));
+
+        return $group;
     }
 
     /**
@@ -86,6 +90,8 @@ class GroupRepository extends Repository
         Eav::$attributeModel::query()->whereKey($attributeIds)->update(['attribute_group_id' => $group->id]);
 
         $this->sync->forget($attributes->flatMap(fn ($attribute) => $attribute->applicableEntityTypes())->all());
+
+        $this->events->dispatch(new AttributeGroupUpdated($group));
     }
 
     /**
