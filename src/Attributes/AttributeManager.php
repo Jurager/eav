@@ -263,6 +263,31 @@ class AttributeManager
     }
 
     /**
+     * Get which of the given attributes were never read ahead for this entity.
+     *
+     * @param  list<int|string>  $attributeIds
+     * @return list<int|string>
+     *
+     * @internal
+     */
+    public function unread(array $attributeIds): array
+    {
+        return $this->values->unread($attributeIds);
+    }
+
+    /**
+     * Keep rows read together with those of other entities until a field asks for them.
+     *
+     * @param  list<int|string>  $attributeIds
+     *
+     * @internal
+     */
+    public function prefetch(array $attributeIds, Collection $own, ?Collection $inherited): void
+    {
+        $this->values->prefetch($attributeIds, $own, $inherited);
+    }
+
+    /**
      * Get stored rows with their resolved field values.
      *
      * @param  list<string>|null  $codes

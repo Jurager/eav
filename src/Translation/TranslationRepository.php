@@ -28,9 +28,6 @@ class TranslationRepository
         $indexed = $this->indexTranslations($translations);
         $localeIds = array_keys($indexed);
 
-        // Labels belong to the schema: every process reads them again.
-        $this->version->bump();
-
         if (! $partial) {
             Eav::$entityTranslationModel::query()
                 ->where('entity_type', $model->getMorphClass())
@@ -40,6 +37,8 @@ class TranslationRepository
         }
 
         if (empty($indexed)) {
+            $this->version->bump();
+
             return;
         }
 
@@ -48,6 +47,9 @@ class TranslationRepository
 
         Eav::$entityTranslationModel::query()
             ->upsert($rows, ['entity_type', 'entity_id', 'locale_id'], ['label', 'params', 'updated_at']);
+
+        // Labels belong to the schema: every process reads them again.
+        $this->version->bump();
     }
 
     /**

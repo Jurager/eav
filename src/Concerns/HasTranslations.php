@@ -7,11 +7,13 @@ namespace Jurager\Eav\Concerns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Jurager\Eav\Eav;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 trait HasTranslations
 {
+    use HasTranslationRelations;
+
     /**
      * Remove the labels together with the model, or with its force delete when it soft deletes.
      */
@@ -24,10 +26,7 @@ trait HasTranslations
 
     public function translations(): MorphToMany
     {
-        return $this->morphToMany(Eav::$localeModel, 'entity', 'entity_translations')
-            ->using(Eav::$entityTranslationModel)
-            ->withPivot(['id', 'label', 'params'])
-            ->withTimestamps();
+        return $this->morphToTranslations()->withTimestamps();
     }
 
     public function label(?int $localeId = null): ?string

@@ -14,6 +14,7 @@ use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Registries\AttributeRegistry;
 use Jurager\Eav\Registries\SchemaRegistry;
+use ReflectionMethod;
 
 /**
  * The attribute definitions available to an entity or entity type.
@@ -24,6 +25,9 @@ class EntitySchema
     private ?Collection $definitions = null;
 
     private int $revision = -1;
+
+    /** @var array<class-string, bool> Whether an entity class can check the given attributes alone. */
+    private static array $checksAmong = [];
 
     /**
      * @param  Attributable|null  $scope  Entity whose scope narrows the schema; null for every attribute of the type.
@@ -83,8 +87,8 @@ class EntitySchema
 
         $attributes = $this->registry->forCodes($this->entityType, array_map(strval(...), $codes));
 
-        if ($attributes->isNotEmpty() && ($available = $this->idsInScope()) !== null) {
-            $attributes = $attributes->filter(static fn (Attribute $attribute): bool => isset($available[$attribute->getKey()]));
+        if ($attributes->isNotEmpty() && ($available = $this->idsInScopeAmong($attributes->pluck('id')->all())) !== null) {
+            $attributes = $attributes->whereIn('id', $available);
         }
 
         return $attributes->sortBy(static fn (Attribute $attribute): array => $attribute->schemaPosition())->values();
@@ -189,6 +193,30 @@ class EntitySchema
                     ->get();
             },
         );
+    }
+
+    /**
+     * Get which of the given attributes are allowed, or null for an unrestricted scope.
+     *
+     * @param  list<int|string>  $ids
+     * @return list<int|string>|null
+     */
+    private function idsInScopeAmong(array $ids): ?array
+    {
+        if ($this->scope === null) {
+            return null;
+        }
+
+        // An implementation that takes no argument lists its whole scope: read it once.
+        self::$checksAmong[$this->scope::class] ??= (new ReflectionMethod($this->scope, 'attributeIdsInScope'))->getNumberOfParameters() > 0;
+
+        if (self::$checksAmong[$this->scope::class]) {
+            return $this->scope->attributeIdsInScope($ids);
+        }
+
+        $available = $this->idsInScope();
+
+        return $available === null ? null : array_keys($available);
     }
 
     /**

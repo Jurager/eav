@@ -43,26 +43,6 @@ After raw SQL, mass updates, or a database restore, clear the schema cache:
 php artisan eav:clear
 ```
 
-## JSON:API sparse fieldsets
-
-To use EAV codes in sparse fieldsets with `jurager/microservice`, add `InteractsWithSparseFieldsets` and the resource contracts:
-
-```php
-use Illuminate\Database\Eloquent\Model;
-use Jurager\Eav\Contracts\Attributable;
-use Jurager\Eav\Concerns\HasAttributes;
-use Jurager\Eav\Concerns\InteractsWithSparseFieldsets;
-use Jurager\Microservice\JsonApi\Contracts\MapsFieldsToRelations;
-use Jurager\Microservice\JsonApi\Contracts\ProvidesEagerLoads;
-
-class Product extends Model implements Attributable, MapsFieldsToRelations, ProvidesEagerLoads
-{
-    use HasAttributes, InteractsWithSparseFieldsets;
-}
-```
-
-A request such as `?fields[products]=name,color&include=attribute_values` loads only the requested attribute values, including inherited ones.
-
 ## Events
 
 [Listen for schema and value changes](events.md) using Laravel listeners.

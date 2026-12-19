@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Tests\Feature;
 
+use Closure;
 use Illuminate\Support\Facades\DB;
+use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\EntityAttribute;
 use Jurager\Eav\Registries\AttributeRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
 {
+    private function storeValue(Attribute $attribute): EntityAttribute
+    {
+        return EntityAttribute::create(['entity_id' => 1, 'entity_type' => 'product', 'attribute_id' => $attribute->id, 'value_text' => 'Widget']);
+    }
+
     public function test_attribute_relation_preserves_eloquent_default_models(): void
     {
         $value = new EntityAttribute(['entity_type' => 'product']);
@@ -39,6 +47,53 @@ class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
 
         $this->assertCount(20, $values);
         $this->assertCount(1, $queries, 'The eager relation must be fetched once, without redundant point lookups from retrieved events.');
+    }
+
+    public function test_definitions_read_by_eager_loading_are_not_read_again(): void
+    {
+        $this->storeValue($this->createAttribute($this->createAttributeType('text'), ['code' => 'name']));
+        app(AttributeRegistry::class)->forget();
+        EntityAttribute::query()->with('attribute')->get();
+
+        DB::enableQueryLog();
+        $value = EntityAttribute::query()->first();
+
+        $this->assertSame('name', $value->attribute->code);
+        $this->assertSame([], array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'attributes')));
+    }
+
+    /** @return array<string, array{Closure}> */
+    public static function partialReads(): array
+    {
+        return [
+            'some of the columns' => [static fn ($query) => $query->with('attribute:id,code')],
+            'deleted definitions' => [static fn ($query) => $query->with(['attribute' => static fn ($attribute) => $attribute->withTrashed()])],
+        ];
+    }
+
+    #[DataProvider('partialReads')]
+    public function test_a_query_for_something_else_does_not_teach_the_registry(Closure $read): void
+    {
+        $attribute = $this->createAttribute($this->createAttributeType('text'), ['code' => 'name', 'sort' => 7]);
+        $deleted = $this->createAttribute($attribute->type, ['code' => 'old']);
+        $this->storeValue($attribute);
+        $this->storeValue($deleted);
+        $deleted->delete();
+
+        $read(EntityAttribute::query())->get();
+
+        $this->assertSame(7, app(AttributeRegistry::class)->get('product', $attribute->id)->sort);
+        $this->assertNull(app(AttributeRegistry::class)->get('product', $deleted->id));
+    }
+
+    public function test_a_definition_that_does_not_apply_to_the_entity_type_is_not_learned(): void
+    {
+        $attribute = $this->createAttribute($this->createAttributeType('text'), ['code' => 'name', 'entity_types' => ['category']]);
+        $this->storeValue($attribute);
+
+        EntityAttribute::query()->with('attribute')->get();
+
+        $this->assertNull(app(AttributeRegistry::class)->get('product', $attribute->id));
     }
 
     public function test_attribute_relation_is_populated_from_registry_without_a_query(): void

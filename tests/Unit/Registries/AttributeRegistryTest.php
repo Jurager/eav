@@ -339,7 +339,7 @@ class AttributeRegistryTest extends TestCase
         $all = $this->registry->all('product');
         DB::enableQueryLog();
 
-        $this->assertSame($all->get($this->price->id), $this->registry->forCodes('product', ['price'])->first());
+        $this->assertTrue($all->get($this->price->id)->is($this->registry->forCodes('product', ['price'])->first()));
         $this->assertTrue($this->registry->forCodes('product', ['missing'])->isEmpty());
         $this->assertSame([], DB::getQueryLog());
     }

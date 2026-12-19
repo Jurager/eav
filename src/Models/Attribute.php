@@ -12,11 +12,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Jurager\Eav\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Registries\AttributeGroupRegistry;
 use Jurager\Eav\Registries\AttributeTypeRegistry;
+use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 /**
  * @property int $id
@@ -49,6 +51,8 @@ use Jurager\Eav\Registries\AttributeTypeRegistry;
  */
 class Attribute extends Model
 {
+    use HasTranslationRelations;
+    use ReadsStoredColumns;
     use SoftDeletes;
 
     protected $fillable = [
@@ -119,7 +123,7 @@ class Attribute extends Model
     {
         if (! $attribute->relationLoaded('type')) {
             $attribute->setRelation('type', $attribute->getAttribute('attribute_type_id') !== null
-                ? app(AttributeTypeRegistry::class)->get($attribute->getAttribute('attribute_type_id'))
+                ? app(AttributeTypeRegistry::class)->own($attribute->getAttribute('attribute_type_id'))
                 : null);
         }
 
@@ -175,10 +179,7 @@ class Attribute extends Model
 
     public function translations(): MorphToMany
     {
-        return $this->morphToMany(Eav::$localeModel, 'entity', 'entity_translations')
-            ->using(Eav::$entityTranslationModel)
-            ->withPivot(['id', 'label', 'params'])
-            ->withTimestamps();
+        return $this->morphToTranslations()->withTimestamps();
     }
 
     public function entityTypes(): HasMany
@@ -245,6 +246,6 @@ class Attribute extends Model
     /** @return array{int, int, int} */
     public function schemaPosition(): array
     {
-        return [(int) $this->getAttribute('attribute_group_id'), (int) $this->getAttribute('sort'), (int) $this->getKey()];
+        return [(int) ($this->attributes['attribute_group_id'] ?? 0), (int) ($this->attributes['sort'] ?? 0), (int) $this->getKey()];
     }
 }

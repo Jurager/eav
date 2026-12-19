@@ -23,8 +23,8 @@ use WeakMap;
  */
 class IndexFactory
 {
-    /** @var WeakMap<Collection<int, Attribute>, Collection<int, Attribute>>|null Indexed attributes in index order, for as long as the registry holds the definitions they were picked from. */
-    private static ?WeakMap $indexedAttributes = null;
+    /** @var WeakMap<Collection<int, Attribute>, list<IndexField>>|null Fields of the indexed attributes in index order, for as long as the registry holds the definitions they were built from. */
+    private static ?WeakMap $attributeFields = null;
 
     /** @var array<string, array{0: mixed, 1: Index}> Built indexes with the attribute definitions they were built from. */
     private array $indexes = [];
@@ -61,11 +61,9 @@ class IndexFactory
         }
 
         if ($attributes !== null) {
-            foreach (self::indexedAttributes($attributes) as $attribute) {
-                foreach ($this->fields->make($attribute)->indexFields() as $field) {
-                    if (! isset($index->fields()[$field->path])) {
-                        $index->add($field);
-                    }
+            foreach ($this->attributeFields($attributes) as $field) {
+                if (! isset($index->fields()[$field->path])) {
+                    $index->add($field);
                 }
             }
         }
@@ -76,16 +74,24 @@ class IndexFactory
     }
 
     /**
-     * Pick the indexed attributes in index order: once for the definitions the registry holds, whatever the request.
+     * Build the fields of the indexed attributes: once for the definitions the registry holds, whatever the request.
      *
      * @param  Collection<int, Attribute>  $attributes
-     * @return Collection<int, Attribute>
+     * @return list<IndexField>
      */
-    private static function indexedAttributes(Collection $attributes): Collection
+    private function attributeFields(Collection $attributes): array
     {
-        self::$indexedAttributes ??= new WeakMap;
+        self::$attributeFields ??= new WeakMap;
 
-        return self::$indexedAttributes[$attributes] ??= $attributes->filter(Synchronizer::indexed(...))->sortBy(['sort', 'id']);
+        return self::$attributeFields[$attributes] ??= $attributes
+            ->filter(Synchronizer::indexed(...))
+            ->sortBy(['sort', 'id'])
+            ->flatMap(fn (Attribute $attribute): array => $this->fields->make($attribute)->indexFields())
+            // Documents compute values with fields of their own: kept here, they would hold the services of one request.
+            ->each(static function (IndexField $field): void {
+                $field->value = null;
+            })
+            ->all();
     }
 
     /**

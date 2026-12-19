@@ -40,7 +40,9 @@ trait HasAttributeVariants
             return null;
         }
 
-        $this->loadMissing($relation);
+        if (! $this->relationLoaded($relation) && ! $this->attemptToAutoloadRelation($relation)) {
+            $this->loadMissing($relation);
+        }
 
         return $this->{$relation} instanceof Attributable ? $this->{$relation} : null;
     }
@@ -51,20 +53,6 @@ trait HasAttributeVariants
     public function isVariant(): bool
     {
         return $this->attributeParent() !== null;
-    }
-
-    /**
-     * List the relations needed to read inherited attribute values without N+1 queries.
-     *
-     * @return list<string>
-     */
-    public function inheritedValueRelations(): array
-    {
-        $parent = $this->attributeParentRelationName();
-
-        return $parent !== null
-            ? ["{$parent}.attribute_values.attribute.type", "{$parent}.attribute_values.translations"]
-            : [];
     }
 
     /**

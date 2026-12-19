@@ -117,6 +117,8 @@ Dates are indexed as Unix timestamps. Every locale is indexed, whichever one the
 
 Search as you do with Scout. Everything Scout's builder offers still works: `paginate()`, `get()`, `first()`, `keys()`, `take()`, `raw()`, `withTrashed()`, and `query()` to customize how the models are loaded.
 
+Models come from the database, so Meilisearch returns only the keys of the documents it finds. To read the documents themselves from `raw()`, ask for them with `options(['attributesToRetrieve' => ['*']])`.
+
 ```php
 $results = Product::search('красн кросовки')
     ->where('brand', 'nike')

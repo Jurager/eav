@@ -8,11 +8,13 @@ use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Registries\Concerns\CachesResolvedItems;
+use Jurager\Eav\Registries\Concerns\CopiesPerRequest;
 use Jurager\Eav\Registries\Concerns\FollowsSchemaVersion;
 
 class AttributeTypeRegistry
 {
     use CachesResolvedItems;
+    use CopiesPerRequest;
     use FollowsSchemaVersion;
 
     /** @var Collection<string, AttributeType>|null */
@@ -62,7 +64,7 @@ class AttributeTypeRegistry
             return self::$types->get($code);
         }
 
-        return $this->resolved('code', $code, fn () => Eav::$attributeTypeModel::query()->where('code', $code)->first());
+        return $this->resolved('code', $code, fn () => self::bare(Eav::$attributeTypeModel::query()->where('code', $code)->first()));
     }
 
     /**
@@ -76,7 +78,15 @@ class AttributeTypeRegistry
             return self::$typesById->get($id);
         }
 
-        return $this->resolved('id', $id, fn () => Eav::$attributeTypeModel::query()->find($id));
+        return $this->resolved('id', $id, fn () => self::bare(Eav::$attributeTypeModel::query()->find($id)));
+    }
+
+    /**
+     * Get a request-scoped copy of a type for the definitions of this request.
+     */
+    public function own(int $id): ?AttributeType
+    {
+        return $this->copies[$id] ??= ($type = $this->get($id)) === null ? null : clone $type;
     }
 
     /**
@@ -87,6 +97,7 @@ class AttributeTypeRegistry
         self::$types = null;
         self::$typesById = null;
         $this->forgetResolved();
+        $this->copies = [];
         $this->schemaChanged();
     }
 
@@ -110,6 +121,7 @@ class AttributeTypeRegistry
             self::$types = null;
             self::$typesById = null;
             $this->forgetResolved();
+            $this->copies = [];
         }
     }
 
@@ -118,7 +130,7 @@ class AttributeTypeRegistry
      */
     private function load(): void
     {
-        self::$types = Eav::$attributeTypeModel::query()->get()->keyBy('code');
+        self::$types = Eav::$attributeTypeModel::query()->get()->map(self::bare(...))->keyBy('code');
         self::$typesById = self::$types->values()->keyBy('id');
         $this->forgetResolved();
     }

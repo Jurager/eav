@@ -57,6 +57,20 @@ class SchemaVersionTest extends FeatureTestCase
         $this->assertNotSame($before, app(SchemaVersion::class)->current());
     }
 
+    public function test_a_change_made_in_a_transaction_moves_the_version_again_when_it_is_stored(): void
+    {
+        $en = $this->createLocale('en');
+        $inside = '';
+
+        DB::transaction(function () use ($en, &$inside): void {
+            app(TranslationRepository::class)->save($this->group, [['locale_id' => $en->id, 'label' => 'Dimensions']]);
+            $inside = app(SchemaVersion::class)->current();
+        });
+
+        // A process that read the old labels in the meantime took them for the version of that moment.
+        $this->assertNotSame($inside, app(SchemaVersion::class)->current());
+    }
+
     public function test_a_locale_written_through_its_model_moves_the_version(): void
     {
         $before = app(SchemaVersion::class)->current();

@@ -68,6 +68,16 @@ class SchemaRegistry
     }
 
     /**
+     * Get everything resolved so far for a kind of scope.
+     *
+     * @return array<int|string, list<int|string>>
+     */
+    public function resolvedScopes(string $model): array
+    {
+        return $this->scopeAttributes[$model] ?? [];
+    }
+
+    /**
      * Invalidate cached schemas for one entity type, or all types when null.
      */
     public function forget(?string $entityType = null): void

@@ -57,11 +57,13 @@ class FieldFactory
      */
     public function make(Attribute $attribute): Field
     {
-        if ($attribute->type === null) {
+        $type = $attribute->relationLoaded('type') ? $attribute->getRelation('type') : $attribute->type;
+
+        if ($type === null) {
             throw InvalidFieldTypeException::typeNotLoaded($attribute->getAttribute('code'));
         }
 
-        $class = $this->resolve($attribute->type->getAttribute('code'));
+        $class = $this->resolve($type->getAttributes()['code'] ?? $type->getAttribute('code'));
 
         return new $class($attribute, $this->localeRegistry, $this->enumRegistry);
     }

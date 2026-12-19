@@ -101,18 +101,19 @@ class ScopeInvalidationTest extends FeatureTestCase
     }
 
     #[DataProvider('cachePaths')]
-    public function test_raw_sql_uses_one_snapshot_until_explicit_invalidation(bool $selected): void
+    public function test_raw_sql_does_not_change_what_was_read_until_explicit_invalidation(bool $selected): void
     {
         $schema = $this->product->eav()->schema();
-        $selected ? $schema->only(['new_code']) : $this->product->eav()->ensureSchema();
+        $read = static fn (): array => ($selected ? $schema->only(['old_code', 'new_code']) : $schema->attributes())->pluck('code')->all();
+        $this->assertSame(['old_code'], $read());
+
         DB::table('category_attribute')->insert(['category_id' => $this->category->id, 'attribute_id' => $this->added->id]);
 
-        $this->assertSame([], $schema->only(['new_code'])->all());
-        $this->assertSame(['old_code'], $schema->attributes()->pluck('code')->all());
+        $this->assertSame(['old_code'], $read());
 
         app(SchemaRegistry::class)->forget('product');
 
-        $this->assertSame(['new_code'], $schema->only(['new_code'])->pluck('code')->all());
+        $this->assertSame(['old_code', 'new_code'], $read());
         $this->assertArrayHasKey('new_code', $this->product->validate([['code' => 'new_code', 'values' => 'New']]));
     }
 

@@ -6,6 +6,7 @@ namespace Jurager\Eav\Registries;
 
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Str;
+use Jurager\Eav\Eav;
 use Throwable;
 
 /**
@@ -36,9 +37,20 @@ class SchemaVersion
     }
 
     /**
-     * Invalidate the schema across processes.
+     * Invalidate the schema across processes, again after the open transaction: until then others read the old rows.
      */
     public function bump(): void
+    {
+        $this->renew();
+
+        $connection = (new Eav::$attributeModel)->getConnection();
+
+        if ($connection->transactionLevel() > 0) {
+            $connection->afterCommit($this->renew(...));
+        }
+    }
+
+    private function renew(): void
     {
         $this->current = (string) Str::uuid();
 

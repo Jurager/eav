@@ -28,6 +28,9 @@ class ValueWriter
 
     private const int DEFAULT_BIND_LIMIT = 65535;
 
+    /** Writes made by this process: rows read ahead of one are stale after it. */
+    public static int $writes = 0;
+
     /** @param  int|null  $bindLimit  Most bound parameters a single statement may carry; the driver's limit when null. */
     public function __construct(
         #[Config('eav.bind_limit')] private readonly ?int $bindLimit = null,
@@ -98,7 +101,11 @@ class ValueWriter
      */
     public function transaction(Closure $work): mixed
     {
-        return $this->connection()->transaction($work);
+        try {
+            return $this->connection()->transaction($work);
+        } finally {
+            self::$writes++;
+        }
     }
 
     private function connection(): ConnectionInterface

@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Support\Carbon;
+use Jurager\Eav\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 /**
  * @property int $id
@@ -24,6 +26,9 @@ use Jurager\Eav\Eav;
  */
 class AttributeEnum extends Model
 {
+    use HasTranslationRelations;
+    use ReadsStoredColumns;
+
     protected $fillable = ['attribute_id', 'code', 'sort'];
 
     protected static function booted(): void
@@ -43,10 +48,7 @@ class AttributeEnum extends Model
 
     public function translations(): MorphToMany
     {
-        return $this->morphToMany(Eav::$localeModel, 'entity', 'entity_translations')
-            ->using(Eav::$entityTranslationModel)
-            ->withPivot(['id', 'label', 'params'])
-            ->withTimestamps();
+        return $this->morphToTranslations()->withTimestamps();
     }
 
     public function attribute(): BelongsTo

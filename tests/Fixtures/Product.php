@@ -7,13 +7,11 @@ namespace Jurager\Eav\Tests\Fixtures;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Jurager\Eav\Concerns\HasAttributes;
-use Jurager\Eav\Concerns\InteractsWithSparseFieldsets;
 use Jurager\Eav\Contracts\Attributable;
 
 class Product extends Model implements Attributable
 {
     use HasAttributes;
-    use InteractsWithSparseFieldsets;
 
     protected $table = 'products';
 
