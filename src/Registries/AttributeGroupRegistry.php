@@ -8,20 +8,17 @@ use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Models\AttributeGroup;
 use Jurager\Eav\Registries\Concerns\CachesResolvedItems;
+use Jurager\Eav\Registries\Concerns\CopiesPerRequest;
 use Jurager\Eav\Registries\Concerns\FollowsSchemaVersion;
 
 class AttributeGroupRegistry
 {
     use CachesResolvedItems;
+    use CopiesPerRequest;
     use FollowsSchemaVersion;
 
     /** @var Collection<int, AttributeGroup>|null */
     private static ?Collection $groups = null;
-
-    /**
-     * Clones handed out by own(), one per group id, for the current request only.
-     */
-    private array $owned = [];
 
     /**
      * Get all cached attribute groups, keyed by ID.
@@ -56,7 +53,7 @@ class AttributeGroupRegistry
             return self::$groups->get($id);
         }
 
-        return $this->resolved('', $id, fn () => Eav::$attributeGroupModel::query()->find($id));
+        return $this->resolved('', $id, fn () => self::bare(Eav::$attributeGroupModel::query()->find($id)));
     }
 
     /**
@@ -64,13 +61,7 @@ class AttributeGroupRegistry
      */
     public function own(int $groupId): ?AttributeGroup
     {
-        if (array_key_exists($groupId, $this->owned)) {
-            return $this->owned[$groupId];
-        }
-
-        $group = $this->get($groupId);
-
-        return $this->owned[$groupId] = $group !== null ? clone $group : null;
+        return $this->copies[$groupId] ??= ($group = $this->get($groupId)) === null ? null : clone $group;
     }
 
     /**
@@ -80,7 +71,7 @@ class AttributeGroupRegistry
     {
         self::$groups = null;
         $this->forgetResolved();
-        $this->owned = [];
+        $this->copies = [];
         $this->schemaChanged();
     }
 
@@ -102,6 +93,7 @@ class AttributeGroupRegistry
         if ($this->schemaMoved()) {
             self::$groups = null;
             $this->forgetResolved();
+            $this->copies = [];
         }
     }
 
@@ -110,7 +102,7 @@ class AttributeGroupRegistry
      */
     private function load(): void
     {
-        self::$groups = Eav::$attributeGroupModel::query()->ordered()->get()->keyBy('id');
+        self::$groups = Eav::$attributeGroupModel::query()->ordered()->get()->map(self::bare(...))->keyBy('id');
         $this->forgetResolved();
     }
 }

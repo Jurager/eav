@@ -62,12 +62,10 @@ class SparseSchemaLoadingTest extends FeatureTestCase
         });
 
         $products = Product::query()->whereKey([$first->id, $second->id])->get();
-        $relations = $products->first()->eagerLoads(['attribute_values']);
 
         $this->assertSame([], $retrieved);
-        $this->assertArrayNotHasKey('attribute_values', $relations);
 
-        $products->load($relations);
+        $products->load(['attribute_values.attribute.type', 'attribute_values.translations']);
 
         $this->assertSame(['field_1', 'field_2'], $retrieved);
         DB::enableQueryLog();
@@ -75,23 +73,6 @@ class SparseSchemaLoadingTest extends FeatureTestCase
         $this->assertSame(['stored'], $products->last()->eav()->values()->pluck('value')->all());
         $this->assertSame([], DB::getQueryLog());
         DB::disableQueryLog();
-    }
-
-    public function test_sparse_resource_preparation_only_hydrates_requested_attribute_definitions(): void
-    {
-        $this->seedSchema();
-        $product = $this->createProduct();
-        $retrieved = [];
-        Attribute::retrieved(function (Attribute $attribute) use (&$retrieved): void {
-            $retrieved[] = $attribute->code;
-        });
-
-        for ($i = 0; $i < 15; $i++) {
-            $product->eagerLoads(['attribute_values'], ['id', 'field_1', 'field_2']);
-            $this->assertSame(['attribute_values' => ['field_1', 'field_2']], Product::fieldRelations(['id', 'field_1', 'field_2']));
-        }
-
-        $this->assertSame(['field_1', 'field_2'], $retrieved);
     }
 
     public function test_filtering_one_attribute_only_hydrates_its_definition(): void

@@ -113,6 +113,16 @@ class IndexTest extends SearchTestCase
         $this->assertNotNull(Search::index(SearchableProduct::class)->find('price'), 'Nothing announced the change.');
     }
 
+    public function test_fields_of_attributes_are_kept_between_requests_without_anything_of_a_request(): void
+    {
+        $this->attribute('number', 'price', ['filterable' => true]);
+        $field = Search::index(SearchableProduct::class)->find('price');
+        app()->forgetScopedInstances();
+
+        $this->assertSame($field, Search::index(SearchableProduct::class)->find('price'));
+        $this->assertNull($field->value);
+    }
+
     public function test_a_model_that_is_not_searchable_has_no_index(): void
     {
         $this->expectException(SearchNotAvailableException::class);

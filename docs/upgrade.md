@@ -3,6 +3,18 @@ title: Upgrade guide
 weight: 95
 ---
 
+## Upgrading from 1.0.28
+
+Fields read their values for every model [loaded together](eager-loading.md#reading-fields-of-a-collection) and definitions are kept between requests as soon as they were read once. Nothing has to be changed for that. Check the following:
+
+- `InteractsWithSparseFieldsets` and `inheritedValueRelations()` are removed: they prepared values for the JSON:API documents of `jurager/microservice`, which are gone as well. `$entity->eav()->values($codes)` gives the values of the named attributes, inherited ones included.
+- `attributeIdsInScope()` of `HasAttributes` takes the attributes to check, so that reading a field does not list everything its scope allows. A subclass that overrides the method has to accept the argument and return which of those attributes are allowed.
+- Definitions that come with values, fields, and the registries are copies made for the request. Labels and other relations loaded on them no longer reach the next request, where they used to show in the wrong language and kept every model loaded with them in memory. Only `AttributeRegistry::all()` returns the shared definitions: load nothing on them.
+- The schema version moves once more when the transaction of a schema change is committed.
+- Hits of a search hold the key of the document and what Meilisearch tells about the hit. Code that reads other fields of `raw()` hits has to [ask for them](search.md#searching).
+- Fields of the index definition built from attributes have no `value`: it never belonged to an entity.
+- Laravel 13.46 and `jurager/filterable` 1.9.11 or higher are required.
+
 ## Upgrading from 1.0.24
 
 `translationRules(required: false)` no longer accepts `translations: null`. It used to pass validation, and a controller that gave `$data['translations']` to `Translator::for($model)->fill()` failed with a `TypeError`. A request that leaves the key out is not affected.

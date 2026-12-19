@@ -3,7 +3,24 @@ title: Loading attribute values
 weight: 36
 ---
 
-Use the `attribute_values` relation to eager load stored values.
+## Reading fields of a collection
+
+With Laravel's relationship autoloading, a field reads its values for every model loaded together, one query per attribute:
+
+```php
+$products = Product::query()->get()->withRelationshipAutoloading();
+
+foreach ($products as $product) {
+    $product->name;  // one query for the whole collection
+    $product->color; // and one more
+}
+```
+
+Only the attributes you read are loaded, with the values variants inherit from their parents. Enable autoloading for every query with `Model::automaticallyEagerLoadRelationships()`. Without it, each model reads its own values.
+
+Each model gets an attribute this way once. After a write through the package, a field that was not read yet asks the database for the current value. Changes made with raw SQL are seen after `refresh()`, as with any loaded relation.
+
+Use the `attribute_values` relation when you need every stored value rather than a few fields.
 
 ## Loading stored values
 

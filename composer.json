@@ -20,9 +20,10 @@
         "illuminate/cache": "^13.0",
         "illuminate/contracts": "^13.0",
         "illuminate/database": "^13.0",
+        "illuminate/http": "^13.46",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
-        "jurager/filterable": "^1.6"
+        "jurager/filterable": "^1.9.11"
     },
     "require-dev": {
         "orchestra/testbench": "^11.0",
@@ -33,8 +34,7 @@
     "suggest": {
         "laravel/scout": "Required to index and search entities (HasSearchableAttributes, Search facade).",
         "meilisearch/meilisearch-php": "Required for search: filters, facets, typo tolerance and federated search with Meilisearch.",
-        "jurager/media": "Adds a file/image attribute type backed by a media library.",
-        "jurager/microservice": "Serves attribute codes of JSON:API sparse fieldsets (InteractsWithSparseFieldsets)."
+        "jurager/media": "Adds a file/image attribute type backed by a media library."
     },
     "autoload": {
         "psr-4": {

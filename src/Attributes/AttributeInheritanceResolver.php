@@ -96,21 +96,53 @@ class AttributeInheritanceResolver
     }
 
     /**
+     * Find which of the given attributes are assigned to each entity itself.
+     *
+     * @param  class-string  $model
+     * @param  list<int|string>  $ids
+     * @param  list<int|string>  $attributeIds
+     * @return array<int|string, list<int|string>>
+     */
+    public function assignedIds(string $model, array $ids, array $attributeIds): array
+    {
+        $relation = (new $model)->attributeScopeRelation();
+
+        return $relation === null ? [] : $this->links($relation, $ids, $attributeIds);
+    }
+
+    /**
      * Fetch entities by key with only the columns needed to resolve inheritance.
      *
      * @param  class-string<Model>  $model
      * @param  array<int|string>  $ids
+     * @param  iterable<Model>  $loaded  Entities at hand, taken instead of a query when they carry those columns.
      * @return Collection<int|string, Model>
      */
-    public function entities(string $model, array $ids): Collection
+    public function entities(string $model, array $ids, iterable $loaded = []): Collection
     {
         $instance = new $model;
+        $columns = self::columns($instance);
+        $missing = array_flip($ids);
+        $entities = [];
 
-        return $model::query()
-            ->select(self::columns($instance))
-            ->whereKey($ids)
+        foreach ($loaded as $entity) {
+            $key = $entity->getKey();
+
+            if (isset($missing[$key]) && $entity instanceof $model && array_diff_key(array_flip($columns), $entity->getAttributes()) === []) {
+                $entities[$key] = $entity;
+                unset($missing[$key]);
+            }
+        }
+
+        if ($missing === []) {
+            return collect($entities);
+        }
+
+        return collect($entities)->union($model::query()
+            ->select($columns)
+            ->whereKey(array_keys($missing))
             ->get()
-            ->keyBy($instance->getKeyName());
+            ->keyBy($instance->getKeyName()));
     }
 
     /**
@@ -267,9 +299,10 @@ class AttributeInheritanceResolver
      * Read attribute IDs linked to each entity through the scope relation’s pivot table.
      *
      * @param  list<int|string>  $ids
+     * @param  list<int|string>|null  $attributeIds  Attributes to look for; every one when null.
      * @return array<int|string, list<int|string>>
      */
-    protected function links(BelongsToMany $relation, array $ids): array
+    protected function links(BelongsToMany $relation, array $ids, ?array $attributeIds = null): array
     {
         $foreignKey = $relation->getForeignPivotKeyName();
         $relatedKey = $relation->getRelatedPivotKeyName();
@@ -277,6 +310,7 @@ class AttributeInheritanceResolver
 
         foreach ($relation->newPivotStatement()
                      ->whereIn($foreignKey, array_values(array_unique($ids)))
+                     ->when($attributeIds !== null, static fn ($query) => $query->whereIn($relatedKey, $attributeIds))
                      ->get([$foreignKey, $relatedKey]) as $row) {
             $links[$row->{$foreignKey}][] = $row->{$relatedKey};
         }

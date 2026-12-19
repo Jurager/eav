@@ -52,6 +52,15 @@ class MeilisearchEngineTest extends SearchTestCase
         $this->assertSame(1, $request['page']);
     }
 
+    public function test_a_hit_brings_nothing_but_the_key_of_its_document_unless_asked(): void
+    {
+        SearchableProduct::search('shoes')->paginate();
+        SearchableProduct::search('shoes')->options(['attributesToRetrieve' => ['*']])->paginate();
+
+        $this->assertSame(['id'], $this->request()['attributesToRetrieve']);
+        $this->assertSame(['*'], $this->request(1)['attributesToRetrieve']);
+    }
+
     public function test_locale_switches_the_fields_and_language_searched(): void
     {
         SearchableProduct::search('кеды')->locale('ru')->paginate();

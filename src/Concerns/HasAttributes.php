@@ -18,7 +18,9 @@ use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\AttributeStorage;
 use Jurager\Eav\Fields\Field;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Relations\Concerns\HasClosureRelations;
+use Jurager\Eav\Relations\FieldValues;
 
 /**
  * @property Collection $assignedAttributes
@@ -31,6 +33,7 @@ trait HasAttributes
     use HasAttributeQueryScopes;
     use HasAttributeVariants;
     use HasClosureRelations;
+    use ReadsStoredColumns;
 
     /**
      * Cached AttributeManager instance for this model.
@@ -50,6 +53,8 @@ trait HasAttributes
         });
 
         static::resolveRelationUsing('attribute_values', fn ($model) => $model->attributeValues());
+
+        static::resolveRelationUsing(FieldValues::NAME, fn (Model $model) => new FieldValues($model));
 
         static::resolveRelationUsing('available_attributes', fn (Model $model) => $model->availableAttributesRelation(
             fn (Model $entity) => $entity->getEditableAttributesQuery($entity->attributeScopeIds()),
@@ -105,7 +110,7 @@ trait HasAttributes
      */
     public function getAttribute($key)
     {
-        $value = parent::getAttribute($key);
+        $value = $this->isReadAsStored($key) ? $this->attributes[$key] : parent::getAttribute($key);
 
         if ($value !== null || ! is_string($key) || $key === '') {
             return $value;
@@ -180,6 +185,16 @@ trait HasAttributes
     public function attributeValues(): MorphMany
     {
         return $this->morphMany(Eav::$entityAttributeModel, 'entity')->chaperone('entity');
+    }
+
+    /**
+     * Load a relation for every entity loaded together with this one, where relationship autoloading is enabled.
+     *
+     * @internal
+     */
+    public function autoloadAttributeRelation(string $relation): bool
+    {
+        return $this->attemptToAutoloadRelation($relation);
     }
 
     /**

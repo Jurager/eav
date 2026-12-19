@@ -50,6 +50,8 @@ class MeilisearchGrammar
     {
         $request = [
             'indexUid' => $builder->uid(),
+            // Hits are loaded as models: the key of the document is all that is read of it.
+            'attributesToRetrieve' => [$builder->model->getScoutKeyName()],
             'showRankingScore' => true,
             ...($builder->corrects() ? ['showRankingScoreDetails' => true] : []),
             ...$this->text($builder),

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphPivot;
 use Illuminate\Support\Carbon;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 
 /**
  * @property int $id
@@ -22,6 +23,8 @@ use Jurager\Eav\Eav;
  */
 class EntityTranslation extends MorphPivot
 {
+    use ReadsStoredColumns;
+
     public $incrementing = true;
 
     protected $table = 'entity_translations';

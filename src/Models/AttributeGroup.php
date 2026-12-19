@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Support\Carbon;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 /**
  * @property int $id
@@ -23,6 +24,8 @@ use Jurager\Eav\Eav;
  */
 class AttributeGroup extends Model
 {
+    use HasTranslationRelations;
+
     protected $fillable = ['code', 'sort'];
 
     protected static function booted(): void
@@ -42,10 +45,7 @@ class AttributeGroup extends Model
 
     public function translations(): MorphToMany
     {
-        return $this->morphToMany(Eav::$localeModel, 'entity', 'entity_translations')
-            ->using(Eav::$entityTranslationModel)
-            ->withPivot(['id', 'label', 'params'])
-            ->withTimestamps();
+        return $this->morphToTranslations()->withTimestamps();
     }
 
     public function attributes(): HasMany

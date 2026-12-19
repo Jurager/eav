@@ -134,14 +134,19 @@ trait HasAttributeScope
     /**
      * Get allowed attribute IDs; null allows all and an empty list allows none.
      *
+     * @param  list<int|string>|null  $among  Attributes to check; every allowed one when null.
      * @return list<int|string>|null
      */
-    public function attributeIdsInScope(): ?array
+    public function attributeIdsInScope(?array $among = null): ?array
     {
         $model = static::attributeScopeModel();
 
         if ($model === null) {
             return null;
+        }
+
+        if ($among !== null) {
+            return $this->attributeIdsInScopeAmong($model, $among);
         }
 
         $ids = $this->attributeScopeIds();
@@ -155,7 +160,7 @@ trait HasAttributeScope
             $ids,
             static fn (array $missing): array => app(AttributeInheritanceResolver::class)
                 ->attributeIds($model, $missing),
-            fn (): array => $this->autoloadedScopeIds(),
+            fn (): array => array_map(static fn (Model $entity) => $entity->getKey(), $this->autoloadedScopeEntities()),
         );
 
         if ($resolved === []) {
@@ -294,11 +299,61 @@ trait HasAttributeScope
     }
 
     /**
-     * Collect scope IDs from loaded sibling models.
+     * Check the given attributes alone, without reading everything the scope allows.
      *
+     * @param  class-string<Model>  $model
+     * @param  list<int|string>  $attributeIds
      * @return list<int|string>
      */
-    private function autoloadedScopeIds(): array
+    private function attributeIdsInScopeAmong(string $model, array $attributeIds): array
+    {
+        $entities = $this->attributeScopeEntities();
+
+        if ($entities->isEmpty()) {
+            return [];
+        }
+
+        $schemas = app(SchemaRegistry::class);
+        $resolver = app(AttributeInheritanceResolver::class);
+        $ids = $entities->map->getKey()->all();
+        $loaded = fn (): array => [...$entities->all(), ...$this->autoloadedScopeEntities()];
+        $loadedIds = static fn (): array => array_map(static fn (Model $entity) => $entity->getKey(), $loaded());
+
+        sort($attributeIds);
+
+        $assignedTo = static fn (array $ids, Closure $alongside): array => array_merge(...array_values($schemas->resolveScopes(
+            "{$model}:assigned:".implode(',', $attributeIds),
+            $ids,
+            static fn (array $missing): array => $resolver->assignedIds($model, $missing, $attributeIds),
+            $alongside,
+        )));
+
+        $lineages = static fn (): array => $schemas->resolvedScopes("{$model}:lineage");
+
+        // Ancestors take a query: until they are known, look whether the entity's own scopes have it all.
+        if (array_diff_key(array_flip($ids), $lineages()) !== [] && array_diff($attributeIds, $assignedTo($ids, $loadedIds)) === []) {
+            return $attributeIds;
+        }
+
+        $sources = $schemas->resolveScopes(
+            "{$model}:lineage",
+            $ids,
+            static fn (array $missing): array => $resolver->resolveEach($resolver->entities($model, $missing, $loaded()), $model),
+            $loadedIds,
+        );
+
+        return array_values(array_unique($assignedTo(
+            array_merge($ids, ...array_values($sources)),
+            static fn (): array => array_merge(...array_values($lineages())),
+        )));
+    }
+
+    /**
+     * Collect scope entities from loaded sibling models.
+     *
+     * @return list<Model>
+     */
+    private function autoloadedScopeEntities(): array
     {
         $relation = $this->attributeScopeRelationName();
         $context = $this->relationAutoloadContext;
@@ -307,7 +362,7 @@ trait HasAttributeScope
             return [];
         }
 
-        $ids = [];
+        $entities = [];
 
         foreach ($context as $model) {
             if (
@@ -320,10 +375,10 @@ trait HasAttributeScope
             }
 
             foreach (Collection::wrap($model->getRelation($relation)) as $entity) {
-                $ids[] = $entity->getKey();
+                $entities[] = $entity;
             }
         }
 
-        return $ids;
+        return $entities;
     }
 }

@@ -17,10 +17,13 @@ use Jurager\Eav\Enums\AttributeStorage;
 use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Fields\FieldFactory;
+use Jurager\Eav\Models\Concerns\CopiesBlankInstance;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Registries\AttributeRegistry;
 use Jurager\Eav\Relations\BelongsToAttribute;
 use Jurager\Eav\Relations\BelongsToScoped;
 use Jurager\Eav\Relations\Concerns\HasScopedRelations;
+use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 /**
  * @property int $id
@@ -43,7 +46,12 @@ use Jurager\Eav\Relations\Concerns\HasScopedRelations;
  */
 class EntityAttribute extends Model
 {
+    use CopiesBlankInstance {
+        newFromBuilder as private copyBlank;
+    }
     use HasScopedRelations;
+    use HasTranslationRelations;
+    use ReadsStoredColumns;
 
     protected $table = 'entity_attribute';
 
@@ -69,16 +77,22 @@ class EntityAttribute extends Model
         static::deleting(static function (EntityAttribute $entityAttribute) {
             $entityAttribute->translations()->detach();
         });
+    }
 
-        static::retrieved(function (EntityAttribute $entityAttribute) {
-            if (! $entityAttribute->relationLoaded('attribute') && $entityAttribute->attribute_id !== null && $entityAttribute->entity_type !== null) {
-                $cached = app(AttributeRegistry::class)->cached($entityAttribute->entity_type, $entityAttribute->attribute_id);
+    /**
+     * Give a stored row its definition when the registry knows it.
+     */
+    public function newFromBuilder($attributes = [], $connection = null)
+    {
+        $value = $this->copyBlank($attributes, $connection);
+        $entityType = $value->attributes['entity_type'] ?? null;
+        $attributeId = $value->attributes['attribute_id'] ?? null;
 
-                if ($cached !== null) {
-                    $entityAttribute->setRelation('attribute', $cached);
-                }
-            }
-        });
+        if ($entityType !== null && $attributeId !== null && ($attribute = app(AttributeRegistry::class)->cached($entityType, (int) $attributeId)) !== null) {
+            $value->setRelation('attribute', $attribute);
+        }
+
+        return $value;
     }
 
     /**
@@ -134,8 +148,12 @@ class EntityAttribute extends Model
             }
         }
 
-        // Translations aren't loaded in every context; assume filled rather than force an N+1 lookup.
-        return ! $this->relationLoaded('translations') || $this->translations->isNotEmpty();
+        // Without autoloading, translations that are not loaded would cost a query per row: assume filled.
+        if (! $this->relationLoaded('translations') && ! $this->hasRelationAutoloadCallback()) {
+            return true;
+        }
+
+        return $this->translations->isNotEmpty();
     }
 
     public function attribute(): BelongsTo
@@ -179,8 +197,6 @@ class EntityAttribute extends Model
 
     public function translations(): MorphToMany
     {
-        return $this->morphToMany(Eav::$localeModel, 'entity', 'entity_translations')
-            ->using(Eav::$entityTranslationModel)
-            ->withPivot(['id', 'label', 'created_at', 'updated_at']);
+        return $this->morphToTranslations(['id', 'label', 'created_at', 'updated_at']);
     }
 }

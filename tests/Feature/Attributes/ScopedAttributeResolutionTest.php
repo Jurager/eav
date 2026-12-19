@@ -177,8 +177,8 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         $this->assertSame([false, false, true, false, false], $tools);
         $this->assertSame([false, false, true, false, true], $garden);
 
-        // Categories by id, their ancestors (one bounds query, or one per level of parents), the pivot rows.
-        $this->assertCount($class === NestedTreeProduct::class ? 3 : 4, $this->scopeQueries($queries));
+        // The categories' own pivot rows, their ancestors (one bounds query, or one per level of parents), the pivot rows of those.
+        $this->assertCount($class === NestedTreeProduct::class ? 4 : 5, $this->scopeQueries($queries));
         $this->assertSame([], $this->definitionQueries($queries), 'definitions come from the registry');
     }
 
@@ -197,6 +197,38 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
 
         $this->assertNotNull($field);
         $this->assertSame([], $this->scopeQueries($queries));
+    }
+
+    public function test_an_attribute_of_the_entitys_own_scope_is_found_without_looking_at_ancestors(): void
+    {
+        $this->placeProduct(NestedTreeProduct::class, [7]);
+        $this->placeProduct(NestedTreeProduct::class, [7, 5]);
+        $products = NestedTreeProduct::query()->with('categories')->get()->withRelationshipAutoloading();
+        app(AttributeRegistry::class)->all('product');
+
+        DB::enableQueryLog();
+        $found = $products->map(static fn (TreeProduct $product): bool => $product->eav()->field('tools') !== null)->all();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertSame([true, true], $found);
+        $this->assertCount(1, $this->scopeQueries($queries));
+        $this->assertStringContainsString('from "category_attribute"', $this->scopeQueries($queries)[0]);
+        $this->assertContains([7, 5, $this->ids['tools']], array_column($queries, 'bindings'));
+    }
+
+    public function test_ancestors_once_known_are_asked_together_with_the_entitys_own_scope(): void
+    {
+        $product = $this->placeProduct(NestedTreeProduct::class, [7]);
+        $product->eav()->field('garden');
+
+        DB::enableQueryLog();
+        $found = [$product->eav()->field('tools') !== null, $product->eav()->field('root') !== null];
+        $queries = $this->scopeQueries(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $this->assertSame([true, false], $found);
+        $this->assertCount(2, $queries, 'one for each attribute');
     }
 
     public function test_a_variant_without_categories_of_its_own_takes_its_parents_attributes(): void

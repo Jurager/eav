@@ -17,6 +17,11 @@ use Jurager\Eav\Tests\Fixtures\Product;
 
 class FieldEagerLoadingTest extends FeatureTestCase
 {
+    private const array VALUES = [
+        'attribute_values.attribute.type', 'attribute_values.translations',
+        'parent.attribute_values.attribute.type', 'parent.attribute_values.translations',
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,7 +50,7 @@ class FieldEagerLoadingTest extends FeatureTestCase
             EntityAttribute::create(['entity_id' => $product->id, 'entity_type' => 'product', 'attribute_id' => $attribute->id, 'value_text' => 'stored']);
         }
         $products = ReferenceProduct::query()->get()->withRelationshipAutoloading();
-        $products->load($products->first()->eagerLoads(['attribute_values']));
+        $products->load(self::VALUES);
 
         DB::enableQueryLog();
         foreach ($products as $index => $product) {
@@ -70,15 +75,13 @@ class FieldEagerLoadingTest extends FeatureTestCase
         EntityAttribute::create(['entity_id' => $parent->id, 'entity_type' => 'product', 'attribute_id' => $attribute->id, 'value_text' => 'stored']);
 
         $child = ReferenceProduct::query()->findOrFail($child->id);
-        $child->load($child->eagerLoads(['attribute_values'], ['reference']));
+        $child->load(self::VALUES);
         $value = $child->eav()->values()->first();
 
         $this->assertSame($child->parent, $value->entity);
         $this->assertSame('Parent reference', $value->resolveValue());
         $this->assertTrue($child->parent->relationLoaded('references'));
         $this->assertArrayNotHasKey('entity', $value->toArray());
-        $this->assertNotContains('references', $child->eagerLoads(['attribute_values'], ['unrelated']));
-        $this->assertNotContains('parent.references', $child->eagerLoads(['attribute_values'], ['unrelated']));
     }
 
     public function test_an_autoloading_batch_loads_dependencies_of_values_owned_by_an_unselected_parent(): void
@@ -90,7 +93,7 @@ class FieldEagerLoadingTest extends FeatureTestCase
         DB::table('field_references')->insert(['product_id' => $parent->id, 'label' => 'Parent reference']);
         EntityAttribute::create(['entity_id' => $parent->id, 'entity_type' => 'product', 'attribute_id' => $attribute->id, 'value_text' => 'stored']);
         $products = ReferenceProduct::query()->whereKey($child->id)->get()->withRelationshipAutoloading();
-        $products->load($products->first()->eagerLoads(['attribute_values']));
+        $products->load(self::VALUES);
 
         DB::enableQueryLog();
         $value = $products->first()->eav()->values()->first();
@@ -124,26 +127,6 @@ class FieldEagerLoadingTest extends FeatureTestCase
         $this->assertSame(['a', 'b', 'c', 'red'], $values->pluck('value')->all());
         $this->assertSame(2, CountedText::$instances);
         $this->assertSame([], $queries);
-    }
-
-    public function test_entity_eager_loads_neither_read_the_schema_nor_build_fields(): void
-    {
-        app(FieldFactory::class)->register('counted_text', CountedText::class);
-        $type = $this->createAttributeType('counted_text');
-        foreach (['first', 'second', 'third'] as $code) {
-            $this->createAttribute($type, ['code' => $code]);
-        }
-        $product = $this->createProduct();
-
-        CountedText::$instances = 0;
-        DB::enableQueryLog();
-        $relations = $product->eagerLoads(['attribute_values']);
-        $queries = DB::getQueryLog();
-        DB::disableQueryLog();
-
-        $this->assertSame($relations, $this->createProduct()->eagerLoads(['attribute_values']));
-        $this->assertSame([], $queries);
-        $this->assertSame(0, CountedText::$instances);
     }
 }
 
