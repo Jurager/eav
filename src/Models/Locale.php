@@ -6,8 +6,8 @@ namespace Jurager\Eav\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
-use Jurager\Eav\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Models\Concerns\CopiesBlankInstance;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
 
 /**

@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Support\Carbon;
-use Jurager\Eav\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Relations\Concerns\HasTranslationRelations;
 
 /**

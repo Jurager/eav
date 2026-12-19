@@ -18,6 +18,7 @@ use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\AttributeStorage;
 use Jurager\Eav\Fields\Field;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Relations\Concerns\HasClosureRelations;
 use Jurager\Eav\Relations\FieldValues;
 

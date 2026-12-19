@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Jurager\Eav\Concerns;
+namespace Jurager\Eav\Models\Concerns;
 
 use Illuminate\Database\Eloquent\Model;
 use ReflectionMethod;

@@ -7,8 +7,8 @@ namespace Jurager\Eav\Models;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphPivot;
 use Illuminate\Support\Carbon;
-use Jurager\Eav\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 
 /**
  * @property int $id

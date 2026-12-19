@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Jurager\Eav\Tests\Unit\Concerns;
+namespace Jurager\Eav\Tests\Unit\Models;
 
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Casts\AsCollection;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
-use Jurager\Eav\Concerns\ReadsStoredColumns;
+use Jurager\Eav\Models\Concerns\ReadsStoredColumns;
 use Jurager\Eav\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
