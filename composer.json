@@ -34,8 +34,7 @@
     "suggest": {
         "laravel/scout": "Required to index and search entities (HasSearchableAttributes, Search facade).",
         "meilisearch/meilisearch-php": "Required for search: filters, facets, typo tolerance and federated search with Meilisearch.",
-        "jurager/media": "Adds a file/image attribute type backed by a media library.",
-        "jurager/microservice": "Serves attribute codes of JSON:API sparse fieldsets (InteractsWithSparseFieldsets)."
+        "jurager/media": "Adds a file/image attribute type backed by a media library."
     },
     "autoload": {
         "psr-4": {
