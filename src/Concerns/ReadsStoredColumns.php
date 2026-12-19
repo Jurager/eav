@@ -12,6 +12,14 @@ use ReflectionMethod;
  */
 trait ReadsStoredColumns
 {
+    /** Types a cast gives back as they are, by cast. */
+    private const array CAST_TYPES = [
+        'bool' => 'bool', 'boolean' => 'bool',
+        'int' => 'int', 'integer' => 'int',
+        'float' => 'float', 'double' => 'float', 'real' => 'float',
+        'string' => 'string',
+    ];
+
     /** @var array<class-string, array<string, bool>> Whether a column is given as stored, by model class. */
     private static array $givenAsStored = [];
 
@@ -28,13 +36,18 @@ trait ReadsStoredColumns
      */
     private function isReadAsStored(mixed $key): bool
     {
-        if (! is_string($key) || ! array_key_exists($key, $this->attributes) || isset($this->casts[$key])) {
+        if (! is_string($key) || ! array_key_exists($key, $this->attributes)) {
             return false;
         }
 
-        // The key is cast to its type, which drivers may have done already.
-        return (self::$givenAsStored[static::class][$key] ??= $this->isGivenAsStored($key))
-            && ($key !== $this->primaryKey || ($this->keyType === 'int' && is_int($this->attributes[$key])));
+        $cast = $this->casts[$key] ?? ($key === $this->primaryKey ? $this->keyType : null);
+
+        // Drivers give most values in the type they are cast to.
+        if ($cast !== null && (self::CAST_TYPES[$cast] ?? null) !== get_debug_type($this->attributes[$key])) {
+            return false;
+        }
+
+        return self::$givenAsStored[static::class][$key] ??= $this->isGivenAsStored($key);
     }
 
     private function isGivenAsStored(string $key): bool
@@ -45,7 +58,6 @@ trait ReadsStoredColumns
         return ! $this->hasGetMutator($key)
             && ! $this->hasAttributeMutator($key)
             && ! in_array($key, $dates, true)
-            && ($key === $this->primaryKey || ! $this->hasCast($key))
             && (new ReflectionMethod($this, 'getAttributeValue'))->getDeclaringClass()->getName() === Model::class;
     }
 }

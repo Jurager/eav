@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Tests\Unit\Concerns;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Casts\AsCollection;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Jurager\Eav\Concerns\ReadsStoredColumns;
@@ -17,6 +18,7 @@ class ReadsStoredColumnsTest extends TestCase
     private const array ROW = [
         'id' => '5', 'code' => 'color', 'empty' => null, 'price' => '10.50', 'meta' => '{"a":1}',
         'title' => 'red', 'slug' => 'Red', 'created_at' => '2026-12-19 10:00:00',
+        'active' => true, 'flag' => 1, 'unset' => null, 'count' => 3, 'amount' => 3, 'tags' => null,
     ];
 
     /** @return array<string, array{0: string}> */
@@ -122,7 +124,10 @@ class ReadsStoredColumnsTest extends TestCase
 
 class PlainRow extends Model
 {
-    protected $casts = ['price' => 'float', 'meta' => 'array'];
+    protected $casts = [
+        'price' => 'float', 'meta' => 'array', 'tags' => AsCollection::class,
+        'active' => 'boolean', 'flag' => 'bool', 'unset' => 'boolean', 'count' => 'integer', 'amount' => 'float',
+    ];
 
     public function getTitleAttribute(?string $value): string
     {
