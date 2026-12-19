@@ -23,7 +23,7 @@
         "illuminate/http": "^13.46",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
-        "jurager/filterable": "^1.10"
+        "jurager/filterable": "^1.9.11"
     },
     "require-dev": {
         "orchestra/testbench": "^11.0",

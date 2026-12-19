@@ -13,7 +13,7 @@ Fields read their values for every model [loaded together](eager-loading.md#read
 - The schema version moves once more when the transaction of a schema change is committed.
 - Hits of a search hold the key of the document and what Meilisearch tells about the hit. Code that reads other fields of `raw()` hits has to [ask for them](search.md#searching).
 - Fields of the index definition built from attributes have no `value`: it never belonged to an entity.
-- Laravel 13.46 and `jurager/filterable` 1.10 or higher are required.
+- Laravel 13.46 and `jurager/filterable` 1.9.11 or higher are required.
 
 ## Upgrading from 1.0.24
 
