@@ -6,11 +6,21 @@ namespace Jurager\Eav\Tests\Fixtures;
 
 use Illuminate\Database\Eloquent\Builder;
 
-/** Category answering the `tree` filter for itself alone. */
+/** Category answering the `tree` filter for itself alone: its ID stands for both bounds of the node. */
 class HierarchyCategory extends Category
 {
-    public function scopeWhereDescendantOrSelf(Builder $query, int $id, string $boolean = 'and'): void
+    public function getLftName(): string
     {
-        $query->where($this->getQualifiedKeyName(), '=', $id, $boolean);
+        return 'id';
+    }
+
+    public function getRgtName(): string
+    {
+        return 'id';
+    }
+
+    public function newNestedSetQuery(): Builder
+    {
+        return $this->newQuery();
     }
 }

@@ -134,15 +134,14 @@ class SparseSchemaLoadingTest extends FeatureTestCase
         Attribute::retrieved(function (Attribute $attribute) use (&$retrieved): void {
             $retrieved[] = $attribute->code;
         });
-        $product = new Product;
-        $query = $product->newQuery();
+        $query = Product::query();
         $filter = app(AttributeFilterResolver::class);
         $sort = app(AttributeSortResolver::class);
 
-        $this->assertTrue($filter->resolve($query, 'field_1', 'red', $product));
-        $this->assertTrue($sort->resolve($query, 'field_2', 'asc', $product));
-        $this->assertFalse($filter->resolve($query, 'missing', 'value', $product));
-        $this->assertFalse($sort->resolve($query, 'missing', 'asc', $product));
+        $this->assertTrue($filter->filter($query, 'field_1', 'red'));
+        $this->assertTrue($sort->sort($query, 'field_2', 'asc', []));
+        $this->assertFalse($filter->filter($query, 'missing', 'value'));
+        $this->assertFalse($sort->sort($query, 'missing', 'asc', []));
         $this->assertSame(['field_1', 'field_2'], $retrieved);
         $this->assertStringContainsString('value_text', $query->toSql());
         $this->assertSame(['product', 1, 'red', 'product', 2], $query->getBindings());

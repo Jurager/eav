@@ -9,12 +9,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Jurager\Eav\Eav;
 use Jurager\Filterable\Concerns\HasFilterable;
-use Jurager\Filterable\Contracts\RelationResolver;
+use Jurager\Filterable\Contracts\FilterResolver;
 
 /**
  * Constrain an eager-loaded enum relation to the options used by matching entities.
  */
-class AttributeEnumUsageResolver implements RelationResolver
+class AttributeEnumUsageResolver implements FilterResolver
 {
     /**
      * Segment marking a filter as a usage constraint: `<relation>.used_by.<entity_type>`.
@@ -29,9 +29,10 @@ class AttributeEnumUsageResolver implements RelationResolver
     /**
      * Constrain an eager-loaded enum relation to the options used by the matching entities.
      */
-    public function resolveRelation(Builder $query, string $name, mixed $value, Model $model): bool
+    public function filter(Builder $query, string $field, mixed $value): bool
     {
-        $segments = explode('.', $name);
+        $model = $query->getModel();
+        $segments = explode('.', $field);
 
         if (count($segments) !== 3 || $segments[1] !== self::MARKER) {
             return false;

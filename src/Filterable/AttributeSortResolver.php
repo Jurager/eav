@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\JoinClause;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
@@ -23,11 +22,13 @@ class AttributeSortResolver implements SortResolver
     ) {}
 
     /**
-     * Resolve sort order for EAV attributes.
+     * Sort by an attribute of the queried entity.
      */
-    public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+    public function sort(Builder $query, string $field, string $direction, array $context): bool
     {
-        if (! $query instanceof Builder || str_contains($field, '.') || ! $model instanceof Attributable) {
+        $model = $query->getModel();
+
+        if (str_contains($field, '.') || ! $model instanceof Attributable) {
             return false;
         }
 

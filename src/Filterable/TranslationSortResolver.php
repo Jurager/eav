@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Registries\LocaleRegistry;
@@ -16,11 +15,13 @@ class TranslationSortResolver implements SortResolver
     public function __construct(private readonly LocaleRegistry $locales) {}
 
     /**
-     * Resolve sort order by the translated label of a model.
+     * Sort by the translated label of the queried model.
      */
-    public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+    public function sort(Builder $query, string $field, string $direction, array $context): bool
     {
-        if (! $query instanceof Builder || $field !== 'translations.label' || ! $model->isRelation('translations')) {
+        $model = $query->getModel();
+
+        if ($field !== 'translations.label' || ! $model->isRelation('translations')) {
             return false;
         }
 

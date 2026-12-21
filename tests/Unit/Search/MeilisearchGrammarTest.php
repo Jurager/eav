@@ -10,7 +10,7 @@ use Jurager\Eav\Search\Grammars\MeilisearchGrammar;
 use Jurager\Eav\Search\Filters\Normalizer;
 use Jurager\Eav\Search\Index\Index;
 use Jurager\Eav\Tests\TestCase;
-use Jurager\Filterable\Parsing\FilterParser;
+use Jurager\Filterable\Filter;
 
 class MeilisearchGrammarTest extends TestCase
 {
@@ -38,7 +38,7 @@ class MeilisearchGrammarTest extends TestCase
 
     private function compile(array $filter, ?string $locale = 'en', array $except = []): ?string
     {
-        $group = (new Normalizer($this->index))->normalize((new FilterParser)->parse($filter, []));
+        $group = (new Normalizer($this->index))->normalize(Filter::parse($filter));
 
         return app(MeilisearchGrammar::class)->compileFilter($group->except($except), $locale);
     }

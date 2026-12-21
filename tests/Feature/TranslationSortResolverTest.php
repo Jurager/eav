@@ -50,15 +50,15 @@ class TranslationSortResolverTest extends FeatureTestCase
     {
         $resolver = app(TranslationSortResolver::class);
 
-        $this->assertFalse($resolver->resolve(TranslatableEntity::query(), 'name', 'asc', new TranslatableEntity()));
-        $this->assertFalse($resolver->resolve(Product::query(), 'translations.label', 'asc', new Product()));
+        $this->assertFalse($resolver->sort(TranslatableEntity::query(), 'name', 'asc', []));
+        $this->assertFalse($resolver->sort(Product::query(), 'translations.label', 'asc', []));
     }
 
     private function sorted(string $direction, string $model = TranslatableEntity::class): array
     {
         $query = $model::query();
 
-        $this->assertTrue(app(TranslationSortResolver::class)->resolve($query, 'translations.label', $direction, $query->getModel()));
+        $this->assertTrue(app(TranslationSortResolver::class)->sort($query, 'translations.label', $direction, []));
 
         return $query->pluck('id')->all();
     }

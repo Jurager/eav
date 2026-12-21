@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Jurager\Eav\Models\Attribute;
-use Jurager\Filterable\Contracts\FieldResolver;
+use Jurager\Filterable\Contracts\FilterResolver;
 use Jurager\Filterable\Exceptions\OperatorNotAllowedException;
 
-class AttributeEntityTypeFilterResolver implements FieldResolver
+class AttributeEntityTypeFilterResolver implements FilterResolver
 {
     private const string FIELD = 'entity_type';
 
@@ -22,9 +21,9 @@ class AttributeEntityTypeFilterResolver implements FieldResolver
     /**
      * Resolve the filter against the attribute's applicable entity types.
      */
-    public function resolve(Builder $query, string $name, mixed $value, Model $model): bool
+    public function filter(Builder $query, string $field, mixed $value): bool
     {
-        if ($name !== self::FIELD || ! $model instanceof Attribute) {
+        if ($field !== self::FIELD || ! $query->getModel() instanceof Attribute) {
             return false;
         }
 

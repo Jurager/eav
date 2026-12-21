@@ -73,8 +73,8 @@ class RelationFilterResolver implements FilterResolver
     private function declares(Model $model, string $relation): bool
     {
         return method_exists($model, 'filterableFields') && array_any(
-            $model->filterableFields(),
-            static fn (array|string $config, int|string $field): bool => str_starts_with(is_int($field) ? $config : $field, "{$relation}."),
+            array_keys($model->filterableFields()),
+            static fn (string $field): bool => str_starts_with($field, "{$relation}."),
         );
     }
 

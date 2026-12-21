@@ -20,8 +20,7 @@ use Jurager\Eav\Search\Index\Index;
 use Jurager\Eav\Search\Index\Indexer;
 use Jurager\Eav\Search\Index\IndexFactory;
 use Jurager\Eav\Search\Index\IndexField;
-use Jurager\Filterable\Parsing\FilterParser;
-use Jurager\Filterable\Support\ParsedFilters;
+use Jurager\Filterable\Filter;
 use Laravel\Scout\Builder as ScoutBuilder;
 use Laravel\Scout\Engines\Engine;
 use Laravel\Scout\Engines\NullEngine;
@@ -723,7 +722,7 @@ class Builder extends ScoutBuilder
 
     private function condition(string $field, string $operator, mixed $value): static
     {
-        $this->add($this->normalize(new ParsedFilters([$field => [$operator => $value]], [], [], [], [])));
+        $this->add($this->normalize(new Filter([$field => [$operator => $value]])));
 
         return $this;
     }
@@ -735,21 +734,15 @@ class Builder extends ScoutBuilder
      */
     private function parse(array $filter): Group
     {
-        $parsed = (new FilterParser)->parse($filter, []);
-
-        return $this->normalize($parsed->withSanitized(
-            filters: $this->substitute($parsed->filters),
-            orGroups: array_map($this->substitute(...), $parsed->orGroups),
-            andGroups: array_map($this->substitute(...), $parsed->andGroups),
-        ));
+        return $this->normalize(Filter::parse($filter)->map($this->substitute(...)));
     }
 
     /**
      * Check conditions against the index and cast their values, so every engine gets them alike.
      */
-    private function normalize(ParsedFilters $parsed): Group
+    private function normalize(Filter $filter): Group
     {
-        return (new Normalizer($this->definition))->normalize($parsed);
+        return (new Normalizer($this->definition))->normalize($filter);
     }
 
     /**

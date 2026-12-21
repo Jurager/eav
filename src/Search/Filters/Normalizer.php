@@ -8,8 +8,8 @@ use Jurager\Eav\Enums\Comparison;
 use Jurager\Eav\Exceptions\InvalidSearchQueryException;
 use Jurager\Eav\Search\Index\Index;
 use Jurager\Eav\Search\Index\IndexField;
+use Jurager\Filterable\Filter;
 use Jurager\Filterable\Support\FilterOperator;
-use Jurager\Filterable\Support\ParsedFilters;
 
 /**
  * Turn request filters into checked conditions, the same for every engine.
@@ -24,11 +24,11 @@ class Normalizer
     /**
      * @throws InvalidSearchQueryException
      */
-    public function normalize(ParsedFilters $parsed): Group
+    public function normalize(Filter $filter): Group
     {
-        $members = $this->block($parsed->filters);
+        $members = $this->block($filter->conditions);
 
-        foreach ([[$parsed->andGroups, false], [$parsed->orGroups, true]] as [$blocks, $any]) {
+        foreach ([[$filter->andGroups, false], [$filter->orGroups, true]] as [$blocks, $any]) {
             $groups = [];
 
             foreach ($blocks as $conditions) {

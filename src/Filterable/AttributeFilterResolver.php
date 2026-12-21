@@ -8,70 +8,41 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Filterable\Contracts\FieldResolver;
-use Jurager\Filterable\Contracts\RelationResolver;
+use Jurager\Filterable\Contracts\FilterResolver;
 use Jurager\Filterable\Exceptions\InvalidBetweenOperandException;
 use Jurager\Filterable\Support\FilterOperator;
 
-class AttributeFilterResolver implements FieldResolver, RelationResolver
+class AttributeFilterResolver implements FilterResolver
 {
     public function __construct(private readonly AttributeRegistry $attributes) {}
 
     /**
-     * Resolve a field filter for EAV attributes.
+     * Filter by an attribute of the queried entity (`color`) or of a related one (`parent.color`).
      */
-    public function resolve(Builder $query, string $name, mixed $value, Model $model): bool
+    public function filter(Builder $query, string $field, mixed $value): bool
     {
-        if (! $model instanceof Attributable || ! preg_match('/^[\w\-]+$/', $name)) {
+        $model = $query->getModel();
+        [$relation, $attribute] = str_contains($field, '.') ? explode('.', $field, 2) : [null, $field];
+
+        if (! preg_match('/^[\w\-]+$/', $attribute) || ($relation !== null && ! $model->isRelation($relation))) {
             return false;
         }
 
-        if (! $this->hasAttribute($model, $name, $model)) {
+        $entity = $relation === null ? $model : $model->{$relation}()->getRelated();
+
+        if (! $entity instanceof Attributable || ! $this->hasAttribute($entity, $attribute, $model)) {
             return false;
         }
 
         $conditions = $this->parseConditions($value);
 
-        if (empty($conditions)) {
+        if ($conditions === []) {
             return false;
         }
 
-        $this->applyConditions($query, $name, $conditions);
-
-        return true;
-    }
-
-    /**
-     * Resolve a relation filter for EAV attributes.
-     */
-    public function resolveRelation(Builder $query, string $name, mixed $value, Model $model): bool
-    {
-        [$relation, $attribute] = array_pad(explode('.', $name, 2), 2, null);
-
-        if (
-            $attribute === null ||
-            ! preg_match('/^\w+$/', $relation) ||
-            ! preg_match('/^[\w\-]+$/', $attribute) ||
-            ! $model->isRelation($relation)
-        ) {
-            return false;
-        }
-
-        $related = $model->{$relation}()->getRelated();
-
-        if (! $related instanceof Attributable || ! $this->hasAttribute($related, $attribute, $model)) {
-            return false;
-        }
-
-        $conditions = $this->parseConditions($value);
-
-        if (empty($conditions)) {
-            return false;
-        }
-
-        $query->whereHas($relation, function (Builder $q) use ($attribute, $conditions): void {
-            $this->applyConditions($q, $attribute, $conditions);
-        });
+        $relation === null
+            ? $this->applyConditions($query, $attribute, $conditions)
+            : $query->whereHas($relation, fn (Builder $related) => $this->applyConditions($related, $attribute, $conditions));
 
         return true;
     }

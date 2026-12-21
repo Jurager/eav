@@ -3,6 +3,12 @@ title: Upgrade guide
 weight: 95
 ---
 
+## Upgrading from 2.0.1
+
+`jurager/filterable` 2.0 is required. Its [upgrade guide](https://docs.gerassimov.me/filterable/upgrade) lists what changes for resolvers and for code around `filter()` and `sort()`.
+
+The resolvers of this package follow it: `AttributeFilterResolver::resolve()` and `resolveRelation()` are one `filter()`, and `resolve()` of the sort resolvers is `sort()`.
+
 ## Upgrading from 2.0
 
 `attach()` leaves values that are the same as the stored ones alone. It used to write them again and to dispatch `EntityValuesChanged`, so a listener that relies on the event after every save now gets it only when something changed.

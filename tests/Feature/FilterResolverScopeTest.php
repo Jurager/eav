@@ -20,7 +20,7 @@ class FilterResolverScopeTest extends FeatureTestCase
         app(LocaleRegistry::class)->set(['en']);
         $first = app(AttributeSortResolver::class);
         $query = Product::query();
-        $this->assertTrue($first->resolve($query, 'label', 'asc', $query->getModel()));
+        $this->assertTrue($first->sort($query, 'label', 'asc', []));
         $this->assertSame(['entity_attribute', $english->id, 'product', $attribute->id], $query->getBindings());
 
         app()->forgetScopedInstances();
@@ -30,7 +30,7 @@ class FilterResolverScopeTest extends FeatureTestCase
 
         $this->assertNotSame($first, $second);
         $this->assertSame($second, app(AttributeSortResolver::class));
-        $this->assertTrue($second->resolve($query, 'label', 'asc', $query->getModel()));
+        $this->assertTrue($second->sort($query, 'label', 'asc', []));
         $this->assertSame(['entity_attribute', $french->id, 'product', $attribute->id], $query->getBindings());
     }
 
@@ -39,7 +39,7 @@ class FilterResolverScopeTest extends FeatureTestCase
         $type = $this->createAttributeType('text');
         $first = app(AttributeFilterResolver::class);
         $query = Product::query();
-        $this->assertFalse($first->resolve($query, 'color', 'red', $query->getModel()));
+        $this->assertFalse($first->filter($query, 'color', 'red'));
 
         $id = DB::table('attributes')->insertGetId(['attribute_type_id' => $type->id, 'code' => 'color']);
         DB::table('attribute_entity_types')->insert(['attribute_id' => $id, 'entity_type' => 'product']);
@@ -50,7 +50,7 @@ class FilterResolverScopeTest extends FeatureTestCase
 
         $this->assertNotSame($first, $second);
         $this->assertSame($second, app(AttributeFilterResolver::class));
-        $this->assertTrue($second->resolve($query, 'color', 'red', $query->getModel()));
+        $this->assertTrue($second->filter($query, 'color', 'red'));
         $this->assertSame(['product', $id, 'red'], $query->getBindings());
     }
 }

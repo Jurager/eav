@@ -66,7 +66,7 @@ class AttributeEnumUsageTest extends FeatureTestCase
         }
 
         $query = Attribute::query()->whereKey($color->id);
-        $resolved = app(AttributeEnumUsageResolver::class)->resolveRelation($query, 'enums.used_by.product', ['tree' => (string) $shoes->id], new Attribute);
+        $resolved = app(AttributeEnumUsageResolver::class)->filter($query, 'enums.used_by.product', ['tree' => (string) $shoes->id]);
 
         $this->assertTrue($resolved);
         $this->assertEqualsCanonicalizing(['red', 'blue'], $query->sole()->enums->pluck('code')->all());
