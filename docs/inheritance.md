@@ -36,10 +36,9 @@ public function attributeScopeRelation(): BelongsToMany
 
 `$product->availableAttributes()` now resolves to the union of attributes assigned to every category the product belongs to.
 
-Reading a field checks that its attribute is assigned to one of those categories or their ancestors. Ancestors are looked at only when the product's own categories lack the attribute, so an attribute every product needs is best assigned to a category every product is placed in.
+Reading a field checks that its attribute is assigned to one of those categories or their ancestors. The categories of every product loaded together, their ancestors, and the attributes assigned to them are read with one query, once per request.
 
-`AttributeScope` clears cached schemas when assignments change. After raw SQL changes, call
-`app(\Jurager\Eav\Registries\SchemaRegistry::class)->forget()`.
+`AttributeScope` clears cached schemas when assignments change. After raw SQL changes, run `php artisan eav:clear`.
 
 ## Scoped uniqueness
 

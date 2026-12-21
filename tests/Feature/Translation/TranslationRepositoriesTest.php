@@ -8,21 +8,17 @@ use Illuminate\Support\Facades\DB;
 use Jurager\Eav\Models\Locale;
 use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Eav\Tests\Feature\FeatureTestCase;
-use Jurager\Eav\Translation\LocaleRepository;
 use Jurager\Eav\Translation\TranslationRepository;
 use Jurager\Eav\Translation\Translator;
 
 class TranslationRepositoriesTest extends FeatureTestCase
 {
-    private LocaleRepository $locales;
-
     private TranslationRepository $translations;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->locales = app(LocaleRepository::class);
         $this->translations = app(TranslationRepository::class);
     }
 
@@ -32,7 +28,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_create_locale_persists_to_db(): void
     {
-        $locale = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $locale = Locale::query()->create(['code' => 'en', 'name' => 'English']);
 
         $this->assertInstanceOf(Locale::class, $locale);
         $this->assertDatabaseHas('locales', ['code' => 'en']);
@@ -43,7 +39,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
         $registry = app(LocaleRegistry::class);
         $registry->all(); // prime cache
 
-        $this->locales->create(['code' => 'fr', 'name' => 'French']);
+        Locale::query()->create(['code' => 'fr', 'name' => 'French']);
 
         // Cache must be cleared — new locale must be visible
         $this->assertNotNull($registry->find('fr'));
@@ -51,20 +47,20 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_update_locale_changes_name(): void
     {
-        $locale = $this->locales->create(['code' => 'de', 'name' => 'Deutsch']);
+        $locale = Locale::query()->create(['code' => 'de', 'name' => 'Deutsch']);
 
-        $this->locales->update($locale, ['name' => 'German']);
+        $locale->update(['name' => 'German']);
 
         $this->assertDatabaseHas('locales', ['code' => 'de', 'name' => 'German']);
     }
 
     public function test_update_locale_invalidates_registry_cache(): void
     {
-        $locale = $this->locales->create(['code' => 'es', 'name' => 'Spanish']);
+        $locale = Locale::query()->create(['code' => 'es', 'name' => 'Spanish']);
         $registry = app(LocaleRegistry::class);
         $registry->all();
 
-        $this->locales->update($locale, ['name' => 'Español']);
+        $locale->update(['name' => 'Español']);
 
         // Registry should be refreshed — find() should still work
         $this->assertNotNull($registry->find('es'));
@@ -72,28 +68,28 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_delete_locale_removes_from_db(): void
     {
-        $locale = $this->locales->create(['code' => 'pt', 'name' => 'Portuguese']);
+        $locale = Locale::query()->create(['code' => 'pt', 'name' => 'Portuguese']);
 
-        $this->locales->delete($locale);
+        $locale->delete();
 
         $this->assertDatabaseMissing('locales', ['code' => 'pt']);
     }
 
     public function test_delete_locale_invalidates_registry_cache(): void
     {
-        $locale = $this->locales->create(['code' => 'it', 'name' => 'Italian']);
+        $locale = Locale::query()->create(['code' => 'it', 'name' => 'Italian']);
         $registry = app(LocaleRegistry::class);
         $registry->all();
 
-        $this->locales->delete($locale);
+        $locale->delete();
 
         $this->assertNull($registry->find('it'));
     }
 
     public function test_locales_returns_all_locales(): void
     {
-        $this->locales->create(['code' => 'en', 'name' => 'English']);
-        $this->locales->create(['code' => 'fr', 'name' => 'French']);
+        Locale::query()->create(['code' => 'en', 'name' => 'English']);
+        Locale::query()->create(['code' => 'fr', 'name' => 'French']);
 
         $locales = app(Translator::class)->locales();
 
@@ -102,8 +98,8 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_locales_accepts_modifier_callable(): void
     {
-        $this->locales->create(['code' => 'en', 'name' => 'English']);
-        $this->locales->create(['code' => 'fr', 'name' => 'French']);
+        Locale::query()->create(['code' => 'en', 'name' => 'English']);
+        Locale::query()->create(['code' => 'fr', 'name' => 'French']);
 
         $count = app(Translator::class)->locales(fn ($q) => $q->count());
 
@@ -112,9 +108,9 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_locale_finds_by_id(): void
     {
-        $created = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $created = Locale::query()->create(['code' => 'en', 'name' => 'English']);
 
-        $found = $this->locales->find($created->id);
+        $found = app(Translator::class)->findLocale($created->id);
 
         $this->assertSame($created->id, $found->id);
         $this->assertSame('en', $found->code);
@@ -126,7 +122,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_save_inserts_translation_for_model(): void
     {
-        $locale = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $locale = Locale::query()->create(['code' => 'en', 'name' => 'English']);
         $textType = $this->createAttributeType('text');
         $attr = $this->createAttribute($textType, ['code' => 'color']);
 
@@ -143,7 +139,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_save_updates_existing_translation(): void
     {
-        $locale = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $locale = Locale::query()->create(['code' => 'en', 'name' => 'English']);
         $textType = $this->createAttributeType('text');
         $attr = $this->createAttribute($textType, ['code' => 'status']);
 
@@ -161,8 +157,8 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_save_removes_translations_for_omitted_locales(): void
     {
-        $en = $this->locales->create(['code' => 'en', 'name' => 'English']);
-        $fr = $this->locales->create(['code' => 'fr', 'name' => 'French']);
+        $en = Locale::query()->create(['code' => 'en', 'name' => 'English']);
+        $fr = Locale::query()->create(['code' => 'fr', 'name' => 'French']);
         $textType = $this->createAttributeType('text');
         $attr = $this->createAttribute($textType, ['code' => 'label']);
 
@@ -188,7 +184,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_save_discards_entries_without_label(): void
     {
-        $locale = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $locale = Locale::query()->create(['code' => 'en', 'name' => 'English']);
         $textType = $this->createAttributeType('text');
         $attr = $this->createAttribute($textType, ['code' => 'tag']);
 
@@ -201,7 +197,7 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_save_stores_optional_params(): void
     {
-        $locale = $this->locales->create(['code' => 'en', 'name' => 'English']);
+        $locale = Locale::query()->create(['code' => 'en', 'name' => 'English']);
         $textType = $this->createAttributeType('text');
         $attr = $this->createAttribute($textType, ['code' => 'field']);
 
@@ -225,8 +221,8 @@ class TranslationRepositoriesTest extends FeatureTestCase
 
     public function test_batch_inserts_translations_for_multiple_models(): void
     {
-        $en = $this->locales->create(['code' => 'en', 'name' => 'English']);
-        $fr = $this->locales->create(['code' => 'fr', 'name' => 'French']);
+        $en = Locale::query()->create(['code' => 'en', 'name' => 'English']);
+        $fr = Locale::query()->create(['code' => 'fr', 'name' => 'French']);
         $textType = $this->createAttributeType('text');
 
         $attr1 = $this->createAttribute($textType, ['code' => 'field1']);

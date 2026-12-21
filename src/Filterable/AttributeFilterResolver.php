@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Registries\AttributeRegistry;
 use Jurager\Filterable\Contracts\FilterResolver;
@@ -22,94 +21,70 @@ class AttributeFilterResolver implements FilterResolver
     public function filter(Builder $query, string $field, mixed $value): bool
     {
         $model = $query->getModel();
-        [$relation, $attribute] = str_contains($field, '.') ? explode('.', $field, 2) : [null, $field];
 
-        if (! preg_match('/^[\w\-]+$/', $attribute) || ($relation !== null && ! $model->isRelation($relation))) {
+        [$relation, $code] = str_contains($field, '.') ? explode('.', $field, 2) : [null, $field];
+
+        if ($relation !== null && ! $model->isRelation($relation)) {
             return false;
         }
 
         $entity = $relation === null ? $model : $model->{$relation}()->getRelated();
+        $attribute = $entity instanceof Attributable ? $this->attributes->find($entity->getEntityType(), $code) : null;
 
-        if (! $entity instanceof Attributable || ! $this->hasAttribute($entity, $attribute, $model)) {
+        if ($attribute === null || (method_exists($model, 'isFilterableBy') && ! $model->isFilterableBy($attribute))) {
             return false;
         }
 
-        $conditions = $this->parseConditions($value);
+        $conditions = self::conditions($value);
 
         if ($conditions === []) {
             return false;
         }
 
-        $relation === null
-            ? $this->applyConditions($query, $attribute, $conditions)
-            : $query->whereHas($relation, fn (Builder $related) => $this->applyConditions($related, $attribute, $conditions));
+        $apply = static function (Builder $entities) use ($code, $conditions): void {
+            foreach ($conditions as [$operator, $operand]) {
+                $entities->whereAttribute($code, $operand, $operator);
+            }
+        };
+
+        $relation === null ? $apply($query) : $query->whereHas($relation, $apply);
 
         return true;
     }
 
-    /**
-     * Determine whether the entity declares the given attribute and the queried model may be filtered by it.
-     */
-    private function hasAttribute(Attributable $entity, string $code, Model $queried): bool
-    {
-        $attribute = $this->attributes->forCodes($entity->getEntityType(), [$code])->first();
-
-        return $attribute !== null && (! method_exists($queried, 'isFilterableBy') || $queried->isFilterableBy($attribute));
-    }
-
-    /** @param array<int, array{0: string, 1: mixed}> $conditions */
-    private function applyConditions(Builder $query, string $attribute, array $conditions): void
-    {
-        foreach ($conditions as [$operator, $operand]) {
-            if ($operator === FilterOperator::Like->value && is_array($operand)) {
-                $query->where(function (Builder $sub) use ($attribute, $operand): void {
-                    foreach ($operand as $value) {
-                        $sub->orWhere(fn (Builder $q) => $q->whereAttribute($attribute, $value, FilterOperator::Like->value));
-                    }
-                });
-
-                continue;
-            }
-
-            $query->whereAttribute($attribute, $operand, $operator);
-        }
-    }
-
-    /** @return array<int, array{0: string, 1: mixed}> */
-    private function parseConditions(mixed $value): array
+    /** @return list<array{FilterOperator, mixed}> */
+    private static function conditions(mixed $value): array
     {
         if (! is_array($value)) {
-            return [[FilterOperator::Eq->value, $value]];
+            return [[FilterOperator::Eq, $value]];
         }
 
         if (array_is_list($value)) {
-            return [[FilterOperator::In->value, $value]];
+            return [[FilterOperator::In, $value]];
         }
 
         $conditions = [];
 
         foreach ($value as $alias => $operand) {
-            $op = FilterOperator::fromAlias((string) $alias);
+            $operator = FilterOperator::fromAlias((string) $alias);
 
-            if ($op === null) {
-                continue;
+            if ($operator !== null) {
+                $conditions[] = [$operator, match ($operator) {
+                    FilterOperator::In, FilterOperator::Nin => is_array($operand) ? $operand : array_values(array_filter(explode(',', (string) $operand), static fn (string $item): bool => $item !== '')),
+                    FilterOperator::Between, FilterOperator::NotBetween => self::range($operator, $operand),
+                    default => $operand,
+                }];
             }
-
-            if (in_array($op, [FilterOperator::In, FilterOperator::Nin], true) && ! is_array($operand)) {
-                $operand = array_values(array_filter(explode(',', (string) $operand), static fn ($v): bool => $v !== ''));
-            }
-
-            if (in_array($op, [FilterOperator::Between, FilterOperator::NotBetween], true)) {
-                $operand = is_array($operand) ? array_values($operand) : array_map('trim', explode(',', (string) $operand));
-
-                if (count($operand) !== 2 || in_array('', $operand, true)) {
-                    throw new InvalidBetweenOperandException($op->value);
-                }
-            }
-
-            $conditions[] = [$op->value, $operand];
         }
 
         return $conditions;
+    }
+
+    /** @return array{mixed, mixed} */
+    private static function range(FilterOperator $operator, mixed $operand): array
+    {
+        $range = is_array($operand) ? array_values($operand) : array_map(trim(...), explode(',', (string) $operand));
+
+        return count($range) === 2 && ! in_array('', $range, true) ? $range : throw new InvalidBetweenOperandException($operator->value);
     }
 }

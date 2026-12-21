@@ -8,6 +8,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Jurager\Eav\Models\Locale;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Fixtures\SoftDeletingTranslatableEntity;
 use Jurager\Eav\Tests\Fixtures\TranslatableEntity;
 
@@ -49,7 +50,7 @@ class HasTranslationsTest extends FeatureTestCase
 
     public function test_label_falls_back_to_default_when_no_request_locale_active(): void
     {
-        app(LocaleRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
         $this->app['config']->set('app.locale', 'en');
 
         $this->assertSame('Astana', $this->fresh()->label());

@@ -7,11 +7,11 @@ namespace Jurager\Eav\Tests\Feature\Attributes;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Jurager\Eav\Attributes\AttributeInheritanceResolver;
+use Jurager\Eav\Attributes\ScopeResolver;
 use Jurager\Eav\Exceptions\CircularInheritanceException;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Eav\Registries\SchemaRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Feature\FeatureTestCase;
 use Jurager\Eav\Tests\Fixtures\NestedTreeCategory;
 use Jurager\Eav\Tests\Fixtures\NestedTreeProduct;
@@ -177,8 +177,8 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         $this->assertSame([false, false, true, false, false], $tools);
         $this->assertSame([false, false, true, false, true], $garden);
 
-        // The categories' own pivot rows, their ancestors (one bounds query, or one per level of parents), the pivot rows of those.
-        $this->assertCount($class === NestedTreeProduct::class ? 4 : 5, $this->scopeQueries($queries));
+        // The categories with their ancestors and the attributes of each: one query, or one per level of parents.
+        $this->assertCount($class === NestedTreeProduct::class ? 1 : 2, $this->scopeQueries($queries));
         $this->assertSame([], $this->definitionQueries($queries), 'definitions come from the registry');
     }
 
@@ -199,7 +199,7 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         $this->assertSame([], $this->scopeQueries($queries));
     }
 
-    public function test_an_attribute_of_the_entitys_own_scope_is_found_without_looking_at_ancestors(): void
+    public function test_the_scopes_of_a_collection_are_read_with_their_ancestors_and_attributes_in_one_query(): void
     {
         $this->placeProduct(NestedTreeProduct::class, [7]);
         $this->placeProduct(NestedTreeProduct::class, [7, 5]);
@@ -213,11 +213,10 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
 
         $this->assertSame([true, true], $found);
         $this->assertCount(1, $this->scopeQueries($queries));
-        $this->assertStringContainsString('from "category_attribute"', $this->scopeQueries($queries)[0]);
-        $this->assertContains([7, 5, $this->ids['tools']], array_column($queries, 'bindings'));
+        $this->assertStringContainsString('join "category_attribute"', $this->scopeQueries($queries)[0]);
     }
 
-    public function test_ancestors_once_known_are_asked_together_with_the_entitys_own_scope(): void
+    public function test_a_scope_is_read_once_per_request(): void
     {
         $product = $this->placeProduct(NestedTreeProduct::class, [7]);
         $product->eav()->field('garden');
@@ -228,7 +227,7 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         DB::disableQueryLog();
 
         $this->assertSame([true, false], $found);
-        $this->assertCount(2, $queries, 'one for each attribute');
+        $this->assertSame([], $queries);
     }
 
     public function test_a_variant_without_categories_of_its_own_takes_its_parents_attributes(): void
@@ -254,7 +253,7 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
     {
         DB::table('attributes')->where('id', $this->ids['tools'])->update(['sort' => 1]);
         DB::table('attributes')->where('id', $this->ids['garden'])->update(['sort' => 2]);
-        app(AttributeRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
 
         $product = $this->placeProduct(NestedTreeProduct::class, [7]);
         $product->eav()->ensureFields(['garden', 'tools', 'root']);
@@ -268,13 +267,13 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         $product->attributeIdsInScope();
 
         DB::table('category_attribute')->insert(['category_id' => 5, 'attribute_id' => $this->ids['root']]);
-        app(SchemaRegistry::class)->forget('product');
+        app(SchemaCache::class)->clear();
 
         $this->assertSame($this->idsOf(['root', 'audio']), $this->sorted($product->attributeIdsInScope()));
     }
 
     // -----------------------------------------------------------------------
-    // AttributeInheritanceResolver
+    // ScopeResolver
     // -----------------------------------------------------------------------
 
     /** @param class-string<TreeProduct> $class */
@@ -284,19 +283,17 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
         $model = $class === NestedTreeProduct::class ? NestedTreeCategory::class : TreeCategory::class;
         $entities = $model::query()->whereKey([4, 5, 7])->get()->keyBy('id');
 
-        $lineage = app(AttributeInheritanceResolver::class)->resolveEach($entities, $model);
-        $merged = app(AttributeInheritanceResolver::class)->resolve($entities, $model)->pluck('id')->sort()->values()->all();
+        $sources = static fn (array $ids): array => collect(app(ScopeResolver::class)->sources($model, $ids))->sort()->values()->all();
 
-        $this->assertSame([4 => [4, 3, 2, 1], 5 => [5], 7 => [7, 6]], $lineage);
-        $this->assertSame([1, 2, 3, 4, 5, 6, 7], $merged);
+        $this->assertSame([1, 2, 3, 4], $sources([4]));
+        $this->assertSame([5], $sources([5]));
+        $this->assertSame([6, 7], $sources([7]));
+        $this->assertSame([1, 2, 3, 4, 5, 6, 7], $sources($entities->keys()->all()));
     }
 
     public function test_resolver_leaves_out_ids_that_name_no_entity(): void
     {
-        $resolved = app(AttributeInheritanceResolver::class)->attributeIds(NestedTreeCategory::class, [7, 999]);
-
-        $this->assertSame([7], array_keys($resolved));
-        $this->assertSame($this->idsOf(['garden', 'tools']), $this->sorted($resolved[7]));
+        $this->assertSame([6, 7], $this->sorted(app(ScopeResolver::class)->sources(NestedTreeCategory::class, [7, 999])));
     }
 
     public function test_resolver_rejects_a_parent_chain_that_loops_back_to_itself(): void
@@ -305,7 +302,7 @@ class ScopedAttributeResolutionTest extends FeatureTestCase
 
         $this->expectException(CircularInheritanceException::class);
 
-        app(AttributeInheritanceResolver::class)->resolveEach(TreeCategory::query()->whereKey([4])->get(), TreeCategory::class);
+        app(ScopeResolver::class)->sources(TreeCategory::class, [4]);
     }
 
     // -----------------------------------------------------------------------

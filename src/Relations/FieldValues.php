@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Relations;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Jurager\Eav\Attributes\EntityValues;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Models\EntityAttribute;
-use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
 
 /**
  * Let Laravel's relationship autoloading read field values of every entity loaded together, not one by one.
@@ -25,22 +24,34 @@ class FieldValues extends Relation
     public const string NAME = 'eav_field_values';
 
     /** @var list<int|string> Attributes the next load reads: Laravel creates the relation itself, by name. */
-    public static array $requested = [];
+    private static array $attributeIds = [];
 
-    /** Whether the values of any requested attribute are kept in translations. */
-    public static bool $translated = true;
+    /** Whether the values of any of these attributes are kept in translations. */
+    private static bool $translated = true;
 
-    /** @var list<int|string> */
-    private readonly array $attributeIds;
+    /** @var array{list<int|string>, bool} What was asked for when the relation was created. */
+    private readonly array $asked;
 
     /** @var list<Model&Attributable> Entities of one type that were not given these attributes yet. */
     private array $entities = [];
 
     public function __construct(Model $entity)
     {
-        $this->attributeIds = self::$requested;
+        $this->asked = [self::$attributeIds, self::$translated];
 
         parent::__construct(Eav::$entityAttributeModel::query(), $entity);
+    }
+
+    /**
+     * Read the attributes for the entity and every one loaded together with it, if autoloading is on.
+     *
+     * @param  list<int|string>  $attributeIds
+     */
+    public static function autoload(Attributable $entity, array $attributeIds, bool $translated): void
+    {
+        [self::$attributeIds, self::$translated] = [$attributeIds, $translated];
+
+        EntityValues::autoloads($entity, self::NAME);
     }
 
     public function addConstraints(): void {}
@@ -48,37 +59,21 @@ class FieldValues extends Relation
     /** @param  array<int, Model&Attributable>  $models */
     public function addEagerConstraints(array $models): void
     {
-        $entityType = null;
-        $keys = [];
+        // Models reached through other relations come keyed as Laravel gathered them.
+        $entityType = reset($models)->getEntityType();
 
-        foreach ($models as $entity) {
-            if ($entity->eav()->unread($this->attributeIds) === [] || $entity->getEntityType() !== ($entityType ??= $entity->getEntityType())) {
-                continue;
-            }
-
-            $this->entities[] = $entity;
-            $keys[$entity->getKey()] = true;
-
-            if (($parent = $entity->attributeParent()) !== null) {
-                $keys[$parent->getKey()] = true;
-            }
-        }
-
-        $this->whereInEager($this->whereInMethod($this->parent, $this->parent->getKeyName()), 'entity_id', array_keys($keys));
-
-        $this->query
-            ->where('entity_type', $entityType)
-            ->whereIn('attribute_id', $this->attributeIds)
-            ->orderBy($this->related->getKeyName())
-            ->when(self::$translated, self::withTranslations(...));
+        $this->entities = array_values(array_filter($models, fn (Attributable $entity): bool => $entity->getEntityType() === $entityType
+            && $entity->eav()->stored()->misses($this->asked[0])));
     }
 
-    /**
-     * Load the labels of the rows in every language, active or not.
-     */
-    public static function withTranslations(Builder $query): Builder
+    /** @return Collection<int, EntityAttribute> */
+    public function getEager(): Collection
     {
-        return $query->with(['translations' => static fn ($translations) => $translations->withoutGlobalScope(ActiveLocaleScope::class)]);
+        if ($this->entities !== []) {
+            EntityValues::readAhead($this->entities, ...$this->asked);
+        }
+
+        return $this->getResults();
     }
 
     public function initRelation(array $models, $relation): array
@@ -86,21 +81,8 @@ class FieldValues extends Relation
         return $models;
     }
 
-    /** @param  array<int, Model&Attributable>  $models */
     public function match(array $models, Collection $results, $relation): array
     {
-        $rows = $results->groupBy('entity_id');
-
-        foreach ($this->entities as $entity) {
-            $parent = $entity->attributeParent();
-
-            $entity->eav()->prefetch(
-                $this->attributeIds,
-                $rows->get($entity->getKey()) ?? $this->related->newCollection(),
-                $parent === null ? null : ($rows->get($parent->getKey()) ?? $this->related->newCollection()),
-            );
-        }
-
         return $models;
     }
 

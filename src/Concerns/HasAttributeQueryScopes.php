@@ -5,24 +5,15 @@ declare(strict_types=1);
 namespace Jurager\Eav\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-use Jurager\Eav\Attributes\Query\AttributeQueryBuilder;
-use Jurager\Eav\Attributes\Query\AttributeQueryFactory;
+use Jurager\Eav\Attributes\AttributesFactory;
 use Jurager\Eav\Contracts\ShouldUseNestedSet;
 use Jurager\Eav\Models\Attribute;
+use Jurager\Filterable\Support\FilterOperator;
 
 trait HasAttributeQueryScopes
 {
     /** @var array<int|string, true>|null Attributes the query may be filtered and sorted by, keyed by id; null when it is not limited. */
     private ?array $filterableAttributeIds = null;
-
-    /**
-     * Get attribute filter query builder.
-     */
-    protected function attributeFilterBuilder(): AttributeQueryBuilder
-    {
-        return app(AttributeQueryFactory::class)->for($this->getEntityType());
-    }
 
     /**
      * Limit filtering and sorting by attribute code to the given attributes; system attributes stay available.
@@ -47,23 +38,29 @@ trait HasAttributeQueryScopes
     }
 
     /**
-     * Filter by single attribute value.
+     * Filter by an attribute value.
      */
-    public function scopeWhereAttribute(Builder $query, string $code, mixed $value, string $operator = '='): Builder
+    public function scopeWhereAttribute(Builder $query, string $code, mixed $value, FilterOperator|string $operator = FilterOperator::Eq): Builder
     {
-        if ($operator === 'tree') {
-            return $this->scopeWhereAttributeTree($query, $code, $value);
+        $matching = app(AttributesFactory::class)->query(static::class)->subquery($code, $value, $operator);
+
+        if ($matching === null) {
+            return $query;
         }
 
-        return $this->applyAttributeSubquery($query, $code, $value, $operator);
+        $key = $query->getModel()->getQualifiedKeyName();
+
+        return $this instanceof ShouldUseNestedSet && in_array($operator, [FilterOperator::Tree, FilterOperator::Tree->value], true)
+            ? $this->whereWithinTree($query, static fn (Builder $roots) => $roots->whereIn($roots->getModel()->getQualifiedKeyName(), $matching))
+            : $query->whereIn($key, $matching);
     }
 
     /**
-     * Filter by attribute value using LIKE operator.
+     * Filter by a substring of an attribute value.
      */
     public function scopeWhereAttributeLike(Builder $query, string $code, string $value): Builder
     {
-        return $this->scopeWhereAttribute($query, $code, $value, 'like');
+        return $this->scopeWhereAttribute($query, $code, $value, FilterOperator::Like);
     }
 
     /**
@@ -71,7 +68,7 @@ trait HasAttributeQueryScopes
      */
     public function scopeWhereAttributeBetween(Builder $query, string $code, float|int $min, float|int $max): Builder
     {
-        return $this->applyAttributeSubquery($query, $code, [$min, $max], 'between');
+        return $this->scopeWhereAttribute($query, $code, [$min, $max], FilterOperator::Between);
     }
 
     /**
@@ -79,93 +76,46 @@ trait HasAttributeQueryScopes
      */
     public function scopeWhereAttributeIn(Builder $query, string $code, array $values): Builder
     {
-        return $this->applyAttributeSubquery($query, $code, $values, 'in');
+        return $this->scopeWhereAttribute($query, $code, $values, FilterOperator::In);
     }
 
     /**
      * Filter by multiple attribute conditions.
+     *
+     * @param  list<array{code: string, value: mixed, operator?: string}>  $conditions
      */
     public function scopeWhereAttributes(Builder $query, array $conditions): Builder
     {
         foreach ($conditions as $condition) {
-            $this->applyAttributeSubquery($query, $condition['code'], $condition['value'], $condition['operator'] ?? '=');
+            $this->scopeWhereAttribute($query, $condition['code'], $condition['value'], $condition['operator'] ?? FilterOperator::Eq);
         }
 
         return $query;
     }
 
     /**
-     * Constrain query to keys matching attribute-filter subquery.
-     */
-    private function applyAttributeSubquery(Builder $query, string $code, mixed $value, string $operator): Builder
-    {
-        $sub = $this->attributeFilterBuilder()->subquery($code, $value, $operator);
-
-        if (! $sub) {
-            return $query;
-        }
-
-        return $query->whereIn($query->getModel()->getQualifiedKeyName(), $sub);
-    }
-
-    /**
-     * Filter by attribute value and expand to NestedSet descendants.
+     * Filter by attribute value and expand to the descendants in the nested set.
      */
     public function scopeWhereAttributeTree(Builder $query, string $code, mixed $value): Builder
     {
-        $sub = $this->attributeFilterBuilder()->subquery($code, $value, '=');
-
-        if (! $sub) {
-            return $query;
-        }
-
-        $model = $query->getModel();
-        $matchingIds = $this->matchingAttributeIds($model, $sub);
-
-        if (empty($matchingIds)) {
-            return $query->whereKey([]);
-        }
-
-        $allIds = $this->expandToDescendants($model, $matchingIds);
-
-        if (empty($allIds)) {
-            return $query->whereKey([]);
-        }
-
-        return $query->whereIn($model->getQualifiedKeyName(), $allIds);
+        return $this->scopeWhereAttribute($query, $code, $value, FilterOperator::Tree);
     }
 
     /**
-     * Resolve entity keys matched by attribute-filter subquery.
+     * Keep the nodes the callback matches and their descendants.
+     *
+     * @param  callable(Builder): mixed  $matching
      */
-    private function matchingAttributeIds(Model $model, Builder $sub): array
+    private function whereWithinTree(Builder $query, callable $matching): Builder
     {
-        return $model->newQuery()
-            ->whereIn($model->getQualifiedKeyName(), $sub)
-            ->pluck($model->getKeyName())
-            ->all();
-    }
+        $table = $this->getTable();
+        $roots = (new static)->setTable('eav_roots')->newQuery()->from("$table as eav_roots");
 
-    /**
-     * Expand root IDs to all NestedSet descendants.
-     */
-    private function expandToDescendants(Model $model, array $ids): array
-    {
-        if (! $model instanceof ShouldUseNestedSet) {
-            return $ids;
-        }
+        $matching($roots);
 
-        $treeQuery = $model->newQuery();
-
-        $indexedIds = array_values($ids);
-
-        return $treeQuery
-            ->where(function (Builder $q) use ($indexedIds): void {
-                foreach ($indexedIds as $i => $id) {
-                    $q->whereDescendantOrSelf($id, $i === 0 ? 'and' : 'or');
-                }
-            })
-            ->pluck($model->getKeyName())
-            ->all();
+        return $query->whereExists($roots->toBase()
+            ->selectRaw('1')
+            ->whereColumn("$table.{$this->getLftName()}", '>=', "eav_roots.{$this->getLftName()}")
+            ->whereColumn("$table.{$this->getLftName()}", '<=', "eav_roots.{$this->getRgtName()}"));
     }
 }

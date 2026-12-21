@@ -4,38 +4,44 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Attributes;
 
-use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
-use Jurager\Eav\Attributes\Persistence\AttributePersister;
-use Jurager\Eav\Attributes\Persistence\BatchAttributePersister;
-use Jurager\Eav\Attributes\Query\AttributeQueryBuilder;
-use Jurager\Eav\Attributes\Query\AttributeQueryFactory;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Exceptions\InvalidConfigurationException;
+use Jurager\Eav\Fields\Field;
+use Jurager\Eav\Fields\FieldFactory;
+use Jurager\Eav\Registries\AttributeRegistry;
+use Jurager\Eav\Registries\EnumRegistry;
+use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Throwable;
+use WeakMap;
 
 /**
  * Create attribute managers, schemas, and queries.
  */
 class AttributesFactory
 {
+    /** @var WeakMap<Attributable, EntitySchema> Schemas of the entities seen in this request. */
+    private WeakMap $schemas;
+
     public function __construct(
-        private readonly Container $container,
-        private readonly AttributeQueryFactory $queries,
-    ) {}
+        private readonly AttributeRegistry $attributes,
+        private readonly EnumRegistry $enums,
+        private readonly LocaleRegistry $locales,
+        private readonly SchemaCache $cache,
+        private readonly FieldFactory $fields,
+        private readonly ValueWriter $writer,
+    ) {
+        $this->schemas = new WeakMap;
+    }
 
     /**
      * Get the attribute manager for an entity.
      */
     public function for(Attributable $entity): AttributeManager
     {
-        return $this->container->make(AttributeManager::class, [
-            'entity' => $entity,
-            'schema' => $this->schema($entity),
-            'values' => $this->container->make(EntityValues::class, ['entity' => $entity]),
-            'persister' => $this->container->make(AttributePersister::class, ['entity' => $entity]),
-        ]);
+        return new AttributeManager($entity, $this->schema($entity), new EntityValues($entity, $this->fields), $this->writer, $this->locales);
     }
 
     /**
@@ -45,9 +51,11 @@ class AttributesFactory
      */
     public function schema(Attributable|string $entity): EntitySchema
     {
-        return $this->container->make(EntitySchema::class, $entity instanceof Attributable
-            ? ['entityType' => $entity->getEntityType(), 'scope' => $entity]
-            : ['entityType' => $this->entityType($entity)]);
+        if ($entity instanceof Attributable) {
+            return $this->schemas[$entity] ??= new EntitySchema($this->attributes, $this->cache, $this->fields, $entity->getEntityType(), $entity);
+        }
+
+        return new EntitySchema($this->attributes, $this->cache, $this->fields, $this->entityType($entity));
     }
 
     /**
@@ -59,7 +67,7 @@ class AttributesFactory
     {
         $model = class_exists($entity) ? $entity : Relation::getMorphedModel($entity);
 
-        return $this->queries->for($this->entityType($entity), $model);
+        return new AttributeQueryBuilder($this->attributes, $this->enums, $this->fields, $this->entityType($entity), $model);
     }
 
     /**
@@ -78,20 +86,51 @@ class AttributesFactory
         ?callable $onRejected = null,
     ): void {
         foreach ($batch->chunk(max(1, $chunkSize)) as $chunk) {
-            $persister = $this->container->make(BatchAttributePersister::class);
+            $entities = $values = [];
 
             foreach ($chunk as ['entity' => $entity, 'data' => $data]) {
                 // Only filled fields are written; an explicitly blank value is the field's own concern.
                 $fields = ($schema ?? $this->schema($entity))
                     ->fill($data, $entity, $onRejected !== null ? static fn (string $code) => $onRejected($entity, $code) : null)
-                    ->filter->isFilled();
+                    ->filter(static fn (Field $field): bool => $field->isFilled());
 
                 if ($fields->isNotEmpty()) {
-                    $persister->add($entity, $fields);
+                    [$type, $key] = [$entity->getEntityType(), $entity->getKey()];
+
+                    $entities[$type][$key] = $entity;
+                    // Values given again for an entity replace the earlier ones.
+                    $values[$type][$key] = array_replace($values[$type][$key] ?? [], $fields->all());
                 }
             }
 
-            $persister->flush($onError);
+            foreach ($values as $type => $byEntity) {
+                $this->write($type, $byEntity, $entities[$type], $onError);
+            }
+        }
+    }
+
+    /**
+     * Write the values of many entities at once, or one by one when that fails and failures are handled.
+     *
+     * @param  array<int|string, array<string, Field>>  $values
+     * @param  array<int|string, Attributable>  $entities
+     */
+    private function write(string $entityType, array $values, array $entities, ?callable $onError): void
+    {
+        try {
+            $this->writer->write($entityType, $values);
+        } catch (Throwable $exception) {
+            if ($onError === null) {
+                throw $exception;
+            }
+
+            foreach ($values as $key => $fields) {
+                try {
+                    $this->writer->write($entityType, [$key => $fields]);
+                } catch (Throwable $failure) {
+                    $onError($failure, $entities[$key]);
+                }
+            }
         }
     }
 

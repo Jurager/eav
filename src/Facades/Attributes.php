@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Facade;
 use Jurager\Eav\Attributes\AttributeManager;
 use Jurager\Eav\Attributes\AttributesFactory;
 use Jurager\Eav\Attributes\EntitySchema;
-use Jurager\Eav\Attributes\Query\AttributeQueryBuilder;
+use Jurager\Eav\Attributes\AttributeQueryBuilder;
 use Jurager\Eav\Contracts\Attributable;
 
 /**
@@ -24,6 +24,9 @@ use Jurager\Eav\Contracts\Attributable;
  */
 class Attributes extends Facade
 {
+    /** The service lasts for one request. */
+    protected static $cached = false;
+
     protected static function getFacadeAccessor(): string
     {
         return AttributesFactory::class;

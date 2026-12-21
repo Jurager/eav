@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Attributes;
 
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Contracts\Attributable;
-use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Eav\Registries\SchemaRegistry;
-use ReflectionMethod;
+use Jurager\Eav\Registries\SchemaCache;
 
 /**
  * The attribute definitions available to an entity or entity type.
@@ -24,17 +21,20 @@ class EntitySchema
     /** @var Collection<int, Attribute>|null */
     private ?Collection $definitions = null;
 
-    private int $revision = -1;
+    /** @var Collection<string, Attribute>|null */
+    private ?Collection $byCode = null;
 
-    /** @var array<class-string, bool> Whether an entity class can check the given attributes alone. */
-    private static array $checksAmong = [];
+    /** @var array<string, array{list<int|string>|null}> Attributes in scope, by the keys of the scope entities. */
+    private array $inScope = [];
+
+    private int $revision = -1;
 
     /**
      * @param  Attributable|null  $scope  Entity whose scope narrows the schema; null for every attribute of the type.
      */
     public function __construct(
         private readonly AttributeRegistry $registry,
-        private readonly SchemaRegistry $schemas,
+        private readonly SchemaCache $cache,
         private readonly FieldFactory $fields,
         private readonly string $entityType,
         private readonly ?Attributable $scope = null,
@@ -45,11 +45,15 @@ class EntitySchema
         return $this->entityType;
     }
 
+    /**
+     * Get a number that changes when definitions taken earlier may be out of date.
+     */
     public function revision(): int
     {
-        if ($this->revision !== $this->schemas->revision()) {
-            $this->definitions = null;
-            $this->revision = $this->schemas->revision();
+        if ($this->revision !== $this->cache->revision()) {
+            $this->definitions = $this->byCode = null;
+            $this->inScope = [];
+            $this->revision = $this->cache->revision();
         }
 
         return $this->revision;
@@ -64,7 +68,7 @@ class EntitySchema
     {
         $this->revision();
 
-        return $this->definitions ??= $this->load()->loadMissing('type');
+        return $this->definitions ??= $this->inScope($this->registry->definitions($this->entityType));
     }
 
     /**
@@ -77,21 +81,17 @@ class EntitySchema
     {
         $this->revision();
 
-        if ($codes === []) {
-            return collect();
-        }
-
         if ($this->definitions !== null) {
             return $this->definitions->whereIn('code', $codes)->values();
         }
 
-        $attributes = $this->registry->forCodes($this->entityType, array_map(strval(...), $codes));
+        $attributes = collect($codes)
+            ->map(fn (int|string $code): ?Attribute => $this->registry->find($this->entityType, (string) $code))
+            ->filter()
+            ->unique()
+            ->sortBy(static fn (Attribute $attribute): array => $attribute->schemaPosition());
 
-        if ($attributes->isNotEmpty() && ($available = $this->idsInScopeAmong($attributes->pluck('id')->all())) !== null) {
-            $attributes = $attributes->whereIn('id', $available);
-        }
-
-        return $attributes->sortBy(static fn (Attribute $attribute): array => $attribute->schemaPosition())->values();
+        return $attributes->isEmpty() ? $attributes : $this->inScope($attributes);
     }
 
     /**
@@ -102,7 +102,7 @@ class EntitySchema
      */
     public function filterFields(array $fields): array
     {
-        $available = $this->only(array_keys($fields))->keyBy('id');
+        $available = $fields === [] ? collect() : $this->only(array_keys($fields))->keyBy('id');
 
         return array_filter($fields, static fn (Field $field): bool => $available->has($field->attribute()->getKey()));
     }
@@ -115,7 +115,7 @@ class EntitySchema
     public function fields(): array
     {
         return $this->attributes()
-            ->mapWithKeys(fn (Attribute $attribute): array => [$attribute->code => $this->make($attribute, $this->scope)])
+            ->mapWithKeys(fn (Attribute $attribute): array => [$attribute->code => $this->make($attribute)])
             ->all();
     }
 
@@ -123,14 +123,15 @@ class EntitySchema
      * Fill valid fields, skipping unknown codes and reporting rejected attributes.
      *
      * @param  array<string, mixed>  $data
-     * @param  (callable(string): void)|null  $onRejected
+     * @param  (callable(string): void)|null  $onRejected  Receives codes the other side of a parent/variant pair holds.
      * @return Collection<string, Field>
      */
     public function fill(array $data, ?Attributable $entity = null, ?callable $onRejected = null): Collection
     {
         $entity ??= $this->scope;
         $side = $entity !== null ? HeldBy::of($entity->isVariant()) : null;
-        $definitions = $this->attributes()->keyBy('code');
+        $attributes = $this->attributes();
+        $definitions = $this->byCode ??= $attributes->keyBy('code');
         $filled = collect();
 
         foreach ($data as $code => $value) {
@@ -164,71 +165,20 @@ class EntitySchema
         return $this->fields->make($attribute)->forEntity($entity ?? $this->scope);
     }
 
-    /** @return Collection<int, Attribute> */
-    private function load(): Collection
-    {
-        if ($this->scope === null) {
-            return $this->registry->definitions($this->entityType);
-        }
-
-        $scope = $this->scope->attributeScopeIds();
-        sort($scope);
-
-        return $this->schemas->resolve(
-            "{$this->entityType}:scope:".($scope === [] ? 'none' : md5(json_encode($scope, JSON_THROW_ON_ERROR))),
-            function (): Collection {
-                $ids = $this->idsInScope();
-
-                return match ($ids) {
-                    null => $this->registry->definitions($this->entityType),
-                    [] => new EloquentCollection,
-                    default => Eav::$attributeModel::query()->forEntity($this->entityType)->whereKey(array_keys($ids))->ordered()->get(),
-                };
-            },
-        );
-    }
-
     /**
-     * Get which of the given attributes are allowed, or null for an unrestricted scope.
-     *
-     * @param  list<int|string>  $ids
-     * @return list<int|string>|null
+     * @param  Collection<int, Attribute>  $attributes
+     * @return Collection<int, Attribute>
      */
-    private function idsInScopeAmong(array $ids): ?array
+    private function inScope(Collection $attributes): Collection
     {
-        if ($this->scope === null) {
-            return null;
+        // Asked again only when the entity moves to other scope entities.
+        $ids = $this->scope === null ? null : ($this->inScope[implode(',', $this->scope->attributeScopeIds())] ??= [$this->scope->attributeIdsInScope()])[0];
+
+        if ($ids !== null) {
+            $ids = array_flip($ids);
+            $attributes = $attributes->filter(static fn (Attribute $attribute): bool => isset($ids[$attribute->getKey()]));
         }
 
-        // An implementation that takes no argument lists its whole scope: read it once.
-        self::$checksAmong[$this->scope::class] ??= (new ReflectionMethod($this->scope, 'attributeIdsInScope'))->getNumberOfParameters() > 0;
-
-        if (self::$checksAmong[$this->scope::class]) {
-            return $this->scope->attributeIdsInScope($ids);
-        }
-
-        $available = $this->idsInScope();
-
-        return $available === null ? null : array_keys($available);
-    }
-
-    /**
-     * Get the allowed attribute IDs as array keys, or null for an unrestricted scope.
-     *
-     * @return array<int|string, int>|null
-     */
-    private function idsInScope(): ?array
-    {
-        if ($this->scope === null) {
-            return null;
-        }
-
-        $scope = $this->scope->attributeScopeIds();
-        sort($scope);
-
-        return $this->schemas->resolve(
-            "{$this->entityType}:ids:".md5(json_encode($scope, JSON_THROW_ON_ERROR)),
-            fn (): Collection => collect([($ids = $this->scope->attributeIdsInScope()) === null ? null : array_flip($ids)]),
-        )->first();
+        return $attributes->values();
     }
 }

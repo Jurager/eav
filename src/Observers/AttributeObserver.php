@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Observers;
 
-use Jurager\Eav\Attributes\Persistence\ValuePruner;
+use Jurager\Eav\Attributes\ValueWriter;
 use Jurager\Eav\Models\Attribute;
-use Jurager\Eav\Registries\EnumRegistry;
 use Jurager\Eav\Schema\SchemaSynchronizer;
 use Jurager\Eav\Search\Index\Synchronizer;
 
@@ -17,8 +16,7 @@ class AttributeObserver
 {
     public function __construct(
         protected SchemaSynchronizer $sync,
-        protected EnumRegistry $enums,
-        protected ValuePruner $pruner,
+        protected ValueWriter $values,
         protected Synchronizer $indexes,
     ) {
     }
@@ -56,12 +54,11 @@ class AttributeObserver
         // Remember the entity types for forceDeleted(): their rows go with the attribute.
         $attribute->setRelation('entityTypes', $attribute->entityTypes()->get());
 
-        $this->pruner->prune($attribute->getKey());
+        $this->values->prune($attribute->getKey());
     }
 
     public function forceDeleted(Attribute $attribute): void
     {
-        $this->enums->forget($attribute->getKey());
         $this->sync->refresh($attribute);
     }
 }

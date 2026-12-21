@@ -4,61 +4,58 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Registries;
 
+use ArrayObject;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Models\AttributeEnum;
 use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
-use Jurager\Eav\Registries\Concerns\FollowsSchemaVersion;
 
+/**
+ * Options of select attributes with their labels in every locale.
+ */
 class EnumRegistry
 {
-    use FollowsSchemaVersion;
+    /** @var array<int, true> Attributes whose options were announced but not read yet, by ID. */
+    private array $expected = [];
 
-    /** @var array<int, Collection<int, AttributeEnum>> */
-    private static array $byAttribute = [];
+    public function __construct(private readonly SchemaCache $cache) {}
 
     /**
-     * Get all enums for a given attribute.
+     * Announce that the options of an attribute may be needed: the next read takes them along.
+     */
+    public function expect(int $attributeId): void
+    {
+        $this->expected[$attributeId] = true;
+    }
+
+    /**
+     * Get the options of an attribute in display order, keyed by ID.
+     *
+     * @return Collection<int, AttributeEnum>
      */
     public function all(int $attributeId): Collection
     {
-        if ($this->schemaMoved()) {
-            self::$byAttribute = [];
-        }
-
-        if (! isset(self::$byAttribute[$attributeId])) {
-            $this->load($attributeId);
-        }
-
-        return self::$byAttribute[$attributeId];
+        return $this->options($attributeId)['all'];
     }
 
     /**
-     * Find an enum by ID.
+     * Find an option of an attribute by its ID.
      */
     public function find(int $attributeId, int $id): ?AttributeEnum
     {
-        return $this->all($attributeId)->firstWhere('id', $id);
+        return $this->all($attributeId)->get($id);
     }
 
     /**
-     * Find an enum by code.
+     * Find an option of an attribute by its code.
      */
     public function findByCode(int $attributeId, string $code): ?AttributeEnum
     {
-        return $this->all($attributeId)->firstWhere('code', $code);
+        return $this->options($attributeId)['codes']->get($code);
     }
 
     /**
-     * Determine if the ID exists within the attribute enums.
-     */
-    public function isValidId(int $attributeId, int $id): bool
-    {
-        return $this->find($attributeId, $id) !== null;
-    }
-
-    /**
-     * Coerce a filter value to a stored integer ID, resolving non-numeric strings by code.
+     * Turn the code of an option into its ID, leaving numbers and blank values as they are; null for an unknown code.
      */
     public function coerce(int $attributeId, mixed $value): mixed
     {
@@ -69,39 +66,32 @@ class EnumRegistry
         return is_string($value) ? $this->findByCode($attributeId, $value)?->id : null;
     }
 
-    /**
-     * Invalidate cached options for an attribute or all attributes.
-     */
-    public function forget(?int $attributeId = null): void
+    /** @return array{all: Collection<int, AttributeEnum>, codes: Collection<string, AttributeEnum>} */
+    private function options(int $attributeId): array
     {
-        if ($attributeId === null) {
-            self::$byAttribute = [];
-        } else {
-            unset(self::$byAttribute[$attributeId]);
+        /** @var ArrayObject<int, array{all: Collection, codes: Collection}> $known */
+        $known = $this->cache->shared('enums', static fn (): ArrayObject => new ArrayObject);
+
+        if (! isset($known[$attributeId])) {
+            $ids = array_keys(array_diff_key($this->expected + [$attributeId => true], $known->getArrayCopy()));
+
+            $enums = Eav::$attributeEnumModel::query()
+                ->ordered()
+                ->whereIn('attribute_id', $ids)
+                // Held across requests, so in every locale: the active one differs from request to request.
+                ->with(['translations' => static fn ($query) => $query->withoutGlobalScope(ActiveLocaleScope::class)])
+                ->get()
+                ->toBase()
+                ->groupBy('attribute_id');
+
+            foreach ($ids as $id) {
+                $options = $enums->get($id) ?? new Collection;
+                $known[$id] = ['all' => $options->keyBy('id'), 'codes' => $options->keyBy('code')];
+            }
+
+            $this->expected = [];
         }
 
-        $this->schemaChanged();
-    }
-
-    /**
-     * Clear cached data in this process.
-     */
-    public static function flush(): void
-    {
-        self::$byAttribute = [];
-        static::forgetSchemaVersion();
-    }
-
-    /**
-     * Load enums from the database into the registry cache, dropping whatever was held before.
-     */
-    private function load(int $attributeId): void
-    {
-        self::$byAttribute[$attributeId] = Eav::$attributeEnumModel::query()
-            ->ordered()
-            ->where('attribute_id', $attributeId)
-            // Held across requests, so in every locale: the active one differs from request to request.
-            ->with(['translations' => static fn ($query) => $query->withoutGlobalScope(ActiveLocaleScope::class)])
-            ->get();
+        return $known[$attributeId];
     }
 }

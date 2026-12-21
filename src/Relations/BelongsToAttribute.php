@@ -9,45 +9,72 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Jurager\Eav\Registries\AttributeRegistry;
 
 /**
- * Read the definition of a value from the registry, and teach the registry what eager loading brings.
+ * Take the definitions of values from the registry instead of the database.
  */
 class BelongsToAttribute extends BelongsTo
 {
-    /** @var array<string, array<int, true>> Attribute ids of the eagerly loaded values, by entity type. */
+    /** @var array<int, string> Entity types of the eagerly loaded values, by attribute ID. */
     private array $wanted = [];
 
     public function getResults()
     {
-        if ($this->child->entity_type === null) {
+        $id = $this->getForeignKeyFrom($this->child);
+
+        if ($id === null || $this->child->entity_type === null) {
             return parent::getResults();
         }
 
-        $id = $this->getForeignKeyFrom($this->child);
-
-        return ($id === null ? null : app(AttributeRegistry::class)->get($this->child->entity_type, (int) $id))
-            ?? $this->getDefaultFor($this->parent);
+        return app(AttributeRegistry::class)->get($this->child->entity_type, (int) $id) ?? parent::getResults();
     }
 
     public function addEagerConstraints(array $models)
     {
         foreach ($models as $value) {
-            if ($value->entity_type !== null && $value->attribute_id !== null) {
-                $this->wanted[$value->entity_type][$value->attribute_id] = true;
+            if ($value->attribute_id !== null) {
+                $this->wanted[$value->attribute_id] = (string) $value->entity_type;
             }
         }
 
         parent::addEagerConstraints($models);
     }
 
-    public function match(array $models, Collection $results, $relation)
+    public function getEager()
     {
-        // A query narrowed to some columns brings no whole definitions.
-        if ($this->query->getQuery()->columns === null) {
-            foreach ($this->wanted as $entityType => $ids) {
-                app(AttributeRegistry::class)->learn($entityType, $results->only(array_keys($ids)));
-            }
+        return $this->fromRegistry() ?? parent::getEager();
+    }
+
+    /**
+     * Get copies of the wanted definitions, or null when the query asks for more than them or one is not in the registry.
+     */
+    private function fromRegistry(): ?Collection
+    {
+        $query = $this->query->getQuery();
+
+        // The keys looked for are the only condition of a query nothing was added to.
+        if (count($query->wheres) !== 1 || $query->columns !== null || $query->joins !== null || $query->limit !== null || $this->query->removedScopes() !== []) {
+            return null;
         }
 
-        return parent::match($models, $results, $relation);
+        $registry = app(AttributeRegistry::class);
+        $attributes = [];
+
+        foreach ($this->wanted as $id => $entityType) {
+            $attribute = $registry->all($entityType)->get($id);
+
+            if ($attribute === null) {
+                return null;
+            }
+
+            // Loaded relations differ from query to query, so each works with copies of its own.
+            $attributes[] = $registry->copy($attribute);
+        }
+
+        // Copies come with these relations.
+        $this->query->setEagerLoads(array_diff_key($this->query->getEagerLoads(), array_flip(array_filter(
+            ['type', 'entityTypes'],
+            fn (string $relation): bool => ! array_any(array_keys($this->query->getEagerLoads()), static fn (string $name): bool => str_starts_with($name, "$relation.")),
+        ))));
+
+        return $this->related->newCollection($this->query->eagerLoadRelations($attributes));
     }
 }

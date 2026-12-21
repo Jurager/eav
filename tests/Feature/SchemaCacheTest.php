@@ -10,13 +10,13 @@ use Jurager\Eav\Models\AttributeGroup;
 use Jurager\Eav\Models\Locale;
 use Jurager\Eav\Registries\AttributeGroupRegistry;
 use Jurager\Eav\Registries\LocaleRegistry;
-use Jurager\Eav\Registries\SchemaVersion;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Translation\TranslationRepository;
 use Mockery;
 use RuntimeException;
 
 /** What the schema every process holds in memory follows: the shared schema version. */
-class SchemaVersionTest extends FeatureTestCase
+class SchemaCacheTest extends FeatureTestCase
 {
     private AttributeGroup $group;
 
@@ -50,11 +50,11 @@ class SchemaVersionTest extends FeatureTestCase
     public function test_a_change_of_labels_moves_the_version(): void
     {
         $en = $this->createLocale('en');
-        $before = app(SchemaVersion::class)->current();
+        $before = app(SchemaCache::class)->version();
 
         app(TranslationRepository::class)->save($this->group, [['locale_id' => $en->id, 'label' => 'Dimensions']]);
 
-        $this->assertNotSame($before, app(SchemaVersion::class)->current());
+        $this->assertNotSame($before, app(SchemaCache::class)->version());
     }
 
     public function test_a_change_made_in_a_transaction_moves_the_version_again_when_it_is_stored(): void
@@ -64,24 +64,24 @@ class SchemaVersionTest extends FeatureTestCase
 
         DB::transaction(function () use ($en, &$inside): void {
             app(TranslationRepository::class)->save($this->group, [['locale_id' => $en->id, 'label' => 'Dimensions']]);
-            $inside = app(SchemaVersion::class)->current();
+            $inside = app(SchemaCache::class)->version();
         });
 
         // A process that read the old labels in the meantime took them for the version of that moment.
-        $this->assertNotSame($inside, app(SchemaVersion::class)->current());
+        $this->assertNotSame($inside, app(SchemaCache::class)->version());
     }
 
     public function test_a_locale_written_through_its_model_moves_the_version(): void
     {
-        $before = app(SchemaVersion::class)->current();
+        $before = app(SchemaCache::class)->version();
 
         $locale = Locale::create(['code' => 'kk', 'name' => 'Kazakh']);
-        $created = app(SchemaVersion::class)->current();
+        $created = app(SchemaCache::class)->version();
 
         $locale->delete();
 
         $this->assertNotSame($before, $created, 'A seeder creating a locale is seen by every process.');
-        $this->assertNotSame($created, app(SchemaVersion::class)->current());
+        $this->assertNotSame($created, app(SchemaCache::class)->version());
     }
 
     public function test_narrowing_the_request_survives_a_locale_change(): void
@@ -98,12 +98,12 @@ class SchemaVersionTest extends FeatureTestCase
     {
         $cache = Mockery::mock(Cache::class);
         $cache->shouldReceive('get')->once()->andReturn('v1');
-        $version = new SchemaVersion($cache);
+        $version = new SchemaCache($cache);
 
-        $version->current();
-        $version->current();
+        $version->version();
+        $version->version();
 
-        $this->assertSame('v1', $version->current());
+        $this->assertSame('v1', $version->version());
     }
 
     public function test_an_unreachable_cache_leaves_the_schema_readable(): void
@@ -111,10 +111,10 @@ class SchemaVersionTest extends FeatureTestCase
         $cache = Mockery::mock(Cache::class);
         $cache->shouldReceive('get')->andThrow(new RuntimeException('connection refused'));
         $cache->shouldReceive('forever')->andThrow(new RuntimeException('connection refused'));
-        $this->app->instance(SchemaVersion::class, new SchemaVersion($cache));
+        $this->app->instance(SchemaCache::class, new SchemaCache($cache));
 
         $registry = app(AttributeGroupRegistry::class);
-        $registry->forget();
+        app(SchemaCache::class)->clear();
 
         $this->assertSame('dimensions', $registry->get($this->group->id)->code);
     }

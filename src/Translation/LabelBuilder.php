@@ -5,19 +5,15 @@ declare(strict_types=1);
 namespace Jurager\Eav\Translation;
 
 use Illuminate\Database\Eloquent\Model;
-use Jurager\Eav\Exceptions\FluentBuilderException;
 use Jurager\Eav\Registries\LocaleRegistry;
-use Jurager\Eav\Translation\Concerns\QueuesLabelsFromLang;
+use Jurager\Eav\Translation\Concerns\QueuesLabels;
 
 /**
  * Fluent builder for the translated labels of a single model.
  */
 class LabelBuilder
 {
-    use QueuesLabelsFromLang;
-
-    /** @var list<array{locale_id: int, label: string, short_name?: string, hint?: string, placeholder?: string}> */
-    private array $translations = [];
+    use QueuesLabels;
 
     private bool $partial = false;
 
@@ -26,18 +22,6 @@ class LabelBuilder
         private readonly LocaleRegistry $locales,
         private readonly Model $model,
     ) {}
-
-    /**
-     * Queue a translated label for the given locale code.
-     */
-    public function label(string $label, string $locale): static
-    {
-        $localeId = $this->locales->find($locale) ?? throw FluentBuilderException::unknownLocale($locale);
-
-        $this->translations[] = ['locale_id' => $localeId, 'label' => $label];
-
-        return $this;
-    }
 
     /**
      * Queue labels from a validated translation array.

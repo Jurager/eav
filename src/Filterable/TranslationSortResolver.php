@@ -25,27 +25,28 @@ class TranslationSortResolver implements SortResolver
             return false;
         }
 
-        $translationsClass = Eav::$entityTranslationModel;
-        $translations = new $translationsClass;
         $relation = $model->translations();
 
-        if (! $relation instanceof MorphToMany || $relation->getTable() !== $translations->getTable()) {
+        if (! $relation instanceof MorphToMany || $relation->getTable() !== (new Eav::$entityTranslationModel)->getTable()) {
             return false;
         }
 
-        $codes = $this->locales->get();
-        $localeId = empty($codes) ? null : $this->locales->find($codes[0]);
-
-        $subquery = $translations->newQuery()
-            ->whereColumn($translations->qualifyColumn('entity_id'), $model->getQualifiedKeyName())
-            ->where($translations->qualifyColumn('entity_type'), $model->getMorphClass())
-            ->when($localeId !== null, fn (Builder $q) => $q->where('locale_id', $localeId))
-            ->orderBy('locale_id')
-            ->limit(1)
-            ->select('label');
-
-        $query->orderBy($subquery, $direction);
+        $query->orderBy($this->labels($model->getMorphClass())->whereColumn('_et.entity_id', $model->getQualifiedKeyName()), $direction);
 
         return true;
+    }
+
+    /**
+     * Query of one label per translated model of a type, in the active locale when there is one.
+     */
+    public function labels(string $entityType): Builder
+    {
+        return Eav::$entityTranslationModel::query()
+            ->from((new Eav::$entityTranslationModel)->getTable().' as _et')
+            ->where('_et.entity_type', $entityType)
+            ->when($this->locales->preferred(), static fn (Builder $query, int $localeId) => $query->where('_et.locale_id', $localeId))
+            ->orderBy('_et.locale_id')
+            ->limit(1)
+            ->select('_et.label');
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Fields;
 
+use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Enums\FieldType;
 use Jurager\Eav\Exceptions\InvalidFieldTypeException;
@@ -17,12 +18,17 @@ use Jurager\Eav\Registries\LocaleRegistry;
  */
 class FieldFactory
 {
+    /** @param  array<string, class-string<Field>>  $types  Field classes by attribute type code. */
     public function __construct(
-        private readonly FieldTypes $types,
+        #[Config('eav.types', [])] private array $types,
         private readonly LocaleRegistry $localeRegistry,
         private readonly EnumRegistry $enumRegistry,
         private readonly AttributeRegistry $attributes,
-    ) {}
+    ) {
+        foreach ($types as $class) {
+            self::assertField($class);
+        }
+    }
 
     /**
      * Register a field type class.
@@ -31,7 +37,12 @@ class FieldFactory
      */
     public function register(FieldType|string $type, string $class): void
     {
-        $this->types->register($type, $class);
+        self::assertField($class);
+
+        $this->types[self::code($type)] = $class;
+
+        // This factory lasts for one request, the configuration for all of them.
+        config(['eav.types' => $this->types]);
     }
 
     /**
@@ -39,7 +50,7 @@ class FieldFactory
      */
     public function has(FieldType|string $type): bool
     {
-        return $this->types->has($type);
+        return isset($this->types[self::code($type)]);
     }
 
     /**
@@ -49,7 +60,7 @@ class FieldFactory
      */
     public function resolve(FieldType|string $type): string
     {
-        return $this->types->resolve($type);
+        return $this->types[self::code($type)] ?? throw InvalidFieldTypeException::notRegistered(self::code($type));
     }
 
     /**
@@ -57,15 +68,19 @@ class FieldFactory
      */
     public function make(Attribute $attribute): Field
     {
-        $type = $attribute->relationLoaded('type') ? $attribute->getRelation('type') : $attribute->type;
-
-        if ($type === null) {
-            throw InvalidFieldTypeException::typeNotLoaded($attribute->getAttribute('code'));
-        }
+        // Read straight from the loaded models: fields are made for every row of a page.
+        $type = ($attribute->relationLoaded('type') ? $attribute->getRelation('type') : $attribute->type)
+            ?? throw InvalidFieldTypeException::typeNotLoaded($attribute->getAttribute('code'));
 
         $class = $this->resolve($type->getAttributes()['code'] ?? $type->getAttribute('code'));
 
-        return new $class($attribute, $this->localeRegistry, $this->enumRegistry);
+        $field = new $class($attribute, $this->localeRegistry, $this->enumRegistry);
+
+        if ($field->isEnum()) {
+            $this->enumRegistry->expect($attribute->getKey());
+        }
+
+        return $field;
     }
 
     /**
@@ -75,18 +90,31 @@ class FieldFactory
      */
     public function all(): array
     {
-        return $this->types->all();
+        return $this->types;
     }
 
     /**
-     * Get attributes using the field class or its subclasses, ignoring entity scope.
+     * Get attributes using the field class or its subclasses, ignoring entity scope, keyed by ID.
      *
      * @param  class-string<Field>  $fieldClass
+     * @return Collection<int, Attribute>
      */
     public function using(string $fieldClass, string $entityType): Collection
     {
-        $codes = $this->types->using($fieldClass);
+        $types = array_filter($this->types, static fn (string $class): bool => is_a($class, $fieldClass, true));
 
-        return $codes === [] ? collect() : $this->attributes->forTypes($entityType, $codes);
+        return $types === [] ? collect() : $this->attributes->all($entityType)->filter(static fn (Attribute $attribute): bool => isset($types[$attribute->type?->code]));
+    }
+
+    private static function assertField(string $class): void
+    {
+        if (! is_subclass_of($class, Field::class)) {
+            throw InvalidFieldTypeException::notAField($class);
+        }
+    }
+
+    private static function code(FieldType|string $type): string
+    {
+        return $type instanceof FieldType ? $type->value : $type;
     }
 }

@@ -3,6 +3,37 @@ title: Upgrade guide
 weight: 95
 ---
 
+## Upgrading from 2.1
+
+Definitions of an entity type are read together, once per process until the schema changes, and the schema cache, the registries and the scope of a request are kept by fewer, simpler classes. Code that only uses the models, the facades and `eav()` needs no change. Check the following.
+
+Removed classes:
+
+| Removed | Replacement |
+|---|---|
+| `Registries\SchemaVersion`, `Registries\SchemaRegistry` | `Registries\SchemaCache`: `version()`, `clear()`, or `php artisan eav:clear` |
+| `Attributes\AttributeInheritanceResolver` | `Attributes\ScopeResolver`: `sources($model, $ids)` gives the keys of the entities and of the ancestors they inherit from |
+| `Attributes\Persistence\AttributePersister`, `BatchAttributePersister`, `ValuePruner` | `Attributes\ValueWriter`: `write()`, `replace()`, `detach()`, `prune()`; or `Attributes::sync()` |
+| `Attributes\Persistence\ValueWriter` | `Attributes\ValueWriter` |
+| `Attributes\Query\AttributeQueryBuilder` | `Attributes\AttributeQueryBuilder` |
+| `Attributes\Query\AttributeQueryFactory` | `Attributes::query($entityType)` |
+| `Fields\FieldTypes` | `Fields\FieldFactory`: `register()`, `has()`, `resolve()`, `all()` |
+| `Translation\LocaleRepository` | `Translator::locale()` and the `Locale` model |
+| `Observers\AttributeGroupObserver`, `AttributeTypeObserver` | `Observers\SchemaObserver` |
+
+Other changes:
+
+- Registries have no `forget()` and no `flush()`: `SchemaCache::clear()` makes every process read the schema again. `SchemaSynchronizer::forget($entityTypes)` is `clear()`.
+- `AttributeRegistry::forCodes()`, `forTypes()`, `has()`, `cached()` and `learn()` are removed. Use `find($entityType, $code)`, `get($entityType, $id)`, `definitions($entityType)` or `all($entityType)`.
+- `AttributeTypeRegistry::has()`, `AttributeGroupRegistry::has()` and `EnumRegistry::isValidId()` are removed: compare `find()` or `get()` with `null`.
+- `EnumRegistry::all()` is keyed by option ID.
+- `attributeIdsInScope()` takes no argument and returns every attribute the scope allows, or `null` for no restriction.
+- `AttributeRepository::findOrCreate()` takes the data of the attribute, with `code` and `entity_types` in it. `EnumRepository::create()` takes the data with `attribute_id` in it.
+- `Schema::batch()` with attribute builders works; it used to fail on the entity types of the attributes.
+- `replace()` dispatches one `EntityValuesChanged` for the entity instead of two.
+- A select filter with `not_between` and the same option at both ends matches entities without that option. It used to be ignored.
+- The facades resolve their service on every call, so an Octane worker or a queue job never keeps the one of an earlier request.
+
 ## Upgrading from 2.0.1
 
 `jurager/filterable` 2.0 is required. Its [upgrade guide](https://docs.gerassimov.me/filterable/upgrade) lists what changes for resolvers and for code around `filter()` and `sort()`.

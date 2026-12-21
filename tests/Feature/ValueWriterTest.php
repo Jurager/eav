@@ -5,16 +5,15 @@ declare(strict_types=1);
 namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
-use Jurager\Eav\Attributes\Persistence\AttributePersister;
-use Jurager\Eav\Attributes\Persistence\BatchAttributePersister;
-use Jurager\Eav\Attributes\Persistence\ValueWriter;
+use Jurager\Eav\Attributes\ValueWriter;
+use Jurager\Eav\Facades\Attributes;
 use Jurager\Eav\Fields\Text;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Registries\EnumRegistry;
 use Jurager\Eav\Registries\LocaleRegistry;
 
-class AttributePersisterTest extends FeatureTestCase
+class ValueWriterTest extends FeatureTestCase
 {
     private AttributeType $textType;
 
@@ -38,17 +37,20 @@ class AttributePersisterTest extends FeatureTestCase
         return $field;
     }
 
+    private function writer(): ValueWriter
+    {
+        return app(ValueWriter::class);
+    }
+
     // -----------------------------------------------------------------------
-    // persist() — single entity
+    // write()
     // -----------------------------------------------------------------------
 
-    public function test_persist_inserts_a_new_row(): void
+    public function test_write_inserts_a_new_row(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $field = $this->makeTextField($this->titleAttr, 'Hello');
-        $persister->persist(collect([$field]));
+        $this->writer()->write('product', [$product->id => [$this->makeTextField($this->titleAttr, 'Hello')]]);
 
         $row = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -60,13 +62,12 @@ class AttributePersisterTest extends FeatureTestCase
         $this->assertSame('Hello', $row->value_text);
     }
 
-    public function test_persist_updates_existing_row(): void
+    public function test_write_updates_existing_row(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $persister->persist(collect([$this->makeTextField($this->titleAttr, 'First')]));
-        $persister->persist(collect([$this->makeTextField($this->titleAttr, 'Second')]));
+        $this->writer()->write('product', [$product->id => [$this->makeTextField($this->titleAttr, 'First')]]);
+        $this->writer()->write('product', [$product->id => [$this->makeTextField($this->titleAttr, 'Second')]]);
 
         $count = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -83,27 +84,25 @@ class AttributePersisterTest extends FeatureTestCase
         $this->assertSame('Second', $row->value_text);
     }
 
-    public function test_persist_does_nothing_for_empty_collection(): void
+    public function test_write_does_nothing_without_fields(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $persister->persist(collect());
+        $this->writer()->write('product', []);
+        $this->writer()->write('product', [$product->id => []]);
 
         $this->assertSame(0, DB::table('entity_attribute')->count());
     }
 
     // -----------------------------------------------------------------------
-    // save() — single field shorthand
+    // save() through the manager
     // -----------------------------------------------------------------------
 
     public function test_save_persists_single_field(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
-        $field = $this->makeTextField($this->titleAttr, 'Saved');
 
-        $persister->save($field);
+        $product->eav()->set('title', 'Saved')->save('title');
 
         $row = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -122,16 +121,14 @@ class AttributePersisterTest extends FeatureTestCase
     {
         $priceAttr = $this->createAttribute($this->textType, ['code' => 'price']);
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        // Persist both
-        $persister->persist(collect([
+        $this->writer()->write('product', [$product->id => [
             $this->makeTextField($this->titleAttr, 'Widget'),
             $this->makeTextField($priceAttr, '9.99'),
-        ]));
+        ]]);
 
         // Replace with only title
-        $persister->replace(collect([$this->makeTextField($this->titleAttr, 'New Widget')]));
+        $this->writer()->replace($product, [$this->makeTextField($this->titleAttr, 'New Widget')]);
 
         $rows = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -150,10 +147,9 @@ class AttributePersisterTest extends FeatureTestCase
     public function test_detach_removes_rows_for_given_attribute_ids(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $persister->persist(collect([$this->makeTextField($this->titleAttr, 'To Delete')]));
-        $persister->detach([$this->titleAttr->id]);
+        $this->writer()->write('product', [$product->id => [$this->makeTextField($this->titleAttr, 'To Delete')]]);
+        $this->writer()->detach($product, [$this->titleAttr->id]);
 
         $this->assertSame(0, DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -164,58 +160,25 @@ class AttributePersisterTest extends FeatureTestCase
     public function test_detach_does_nothing_when_no_rows_exist(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $persister->detach([$this->titleAttr->id]);
-
-        $this->assertSame(0, DB::table('entity_attribute')->count());
-    }
-
-    // -----------------------------------------------------------------------
-    // ValueWriter::delete() — by entity_attribute IDs
-    // -----------------------------------------------------------------------
-
-    public function test_delete_removes_given_row_ids(): void
-    {
-        $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
-
-        $persister->persist(collect([$this->makeTextField($this->titleAttr, 'Delete Me')]));
-
-        $id = DB::table('entity_attribute')->first()->id;
-
-        app(ValueWriter::class)->delete([$id]);
+        $this->writer()->detach($product, [$this->titleAttr->id]);
 
         $this->assertSame(0, DB::table('entity_attribute')->count());
     }
 
-    public function test_delete_with_empty_array_is_no_op(): void
-    {
-        $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
-
-        $persister->persist(collect([$this->makeTextField($this->titleAttr, 'Keep Me')]));
-
-        app(ValueWriter::class)->delete([]);
-
-        $this->assertSame(1, DB::table('entity_attribute')->count());
-    }
-
     // -----------------------------------------------------------------------
-    // add() + flush() — batch mode
+    // Many entities at once
     // -----------------------------------------------------------------------
 
-    public function test_batch_add_and_flush_persists_multiple_entities(): void
+    public function test_write_persists_multiple_entities(): void
     {
         $p1 = $this->createProduct('P1');
         $p2 = $this->createProduct('P2');
 
-        $persister = app(BatchAttributePersister::class);
-
-        $persister->add($p1, collect([$this->makeTextField($this->titleAttr, 'First')]));
-        $persister->add($p2, collect([$this->makeTextField($this->titleAttr, 'Second')]));
-
-        $persister->flush();
+        $this->writer()->write('product', [
+            $p1->id => [$this->makeTextField($this->titleAttr, 'First')],
+            $p2->id => [$this->makeTextField($this->titleAttr, 'Second')],
+        ]);
 
         $rows = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -227,40 +190,15 @@ class AttributePersisterTest extends FeatureTestCase
         $this->assertSame('Second', $rows[1]->value_text);
     }
 
-    public function test_flush_clears_pending_queue(): void
-    {
-        $p1 = $this->createProduct();
-        $persister = app(BatchAttributePersister::class);
-
-        $persister->add($p1, collect([$this->makeTextField($this->titleAttr, 'Once')]));
-        $persister->flush();
-
-        // Second flush should be a no-op — queue is cleared
-        $persister->flush();
-
-        $this->assertSame(1, DB::table('entity_attribute')->count());
-    }
-
-    public function test_add_with_empty_fields_is_skipped(): void
-    {
-        $p1 = $this->createProduct();
-        $persister = app(BatchAttributePersister::class);
-
-        $persister->add($p1, collect());
-        $persister->flush();
-
-        $this->assertSame(0, DB::table('entity_attribute')->count());
-    }
-
     // -----------------------------------------------------------------------
     // Multiple values (multiple=true)
     // -----------------------------------------------------------------------
 
     // -----------------------------------------------------------------------
-    // flush(onError) — per-entity retry must not poison a surrounding transaction
+    // sync(onError) — per-entity retry must not poison a surrounding transaction
     // -----------------------------------------------------------------------
 
-    public function test_flush_with_on_error_keeps_the_connection_usable_after_a_failure(): void
+    public function test_sync_with_on_error_keeps_the_connection_usable_after_a_failure(): void
     {
         $p1 = $this->createProduct('P1');
         $p2 = $this->createProduct('P2');
@@ -269,7 +207,10 @@ class AttributePersisterTest extends FeatureTestCase
         // entity_attribute row will fail the attribute_id foreign key at insert time,
         // forcing the chunk-wide persist to fail and fall back to the per-entity retry.
         $danglingAttr = $this->createAttribute($this->textType, ['code' => 'temp']);
-        $danglingField = $this->makeTextField($danglingAttr, 'Orphan');
+
+        // The schema read now still holds the attribute deleted below.
+        $schema = Attributes::schema('product');
+        $schema->attributes();
 
         // The test connection doesn't enable FK enforcement by default; turn it on so the
         // dangling attribute_id below actually fails at insert time, as it would on the
@@ -278,22 +219,23 @@ class AttributePersisterTest extends FeatureTestCase
         $this->enforceForeignKeys();
         Attribute::query()->whereKey($danglingAttr->id)->forceDelete();
 
-        $persister = app(BatchAttributePersister::class);
-        $persister->add($p1, collect([$this->makeTextField($this->titleAttr, 'Good')]));
-        $persister->add($p2, collect([$danglingField]));
+        $batch = collect([
+            ['entity' => $p1, 'data' => ['title' => 'Good']],
+            ['entity' => $p2, 'data' => ['temp' => 'Orphan']],
+        ]);
 
         $failed = [];
 
         // Mirrors how ProductImporter now wraps a whole import batch in one transaction:
-        // flush() runs nested inside it, so its internal retry must use savepoints, not
+        // sync() runs nested inside it, so its internal retry must use savepoints, not
         // raw autocommit statements, or a real failure here would abort everything above it.
         //
         // Note: SQLite (this suite's driver) doesn't poison a transaction after a failed
         // statement the way pgsql does, so this assertion passes even without the fix —
         // it documents the intended behavior but can't catch a regression on its own. The
         // fix was verified directly against pgsql (production driver) via a manual repro.
-        DB::transaction(function () use ($persister, $p1, &$failed): void {
-            $persister->flush(function (\Throwable $e, $entity) use (&$failed): void {
+        DB::transaction(function () use ($batch, $schema, $p1, &$failed): void {
+            Attributes::sync($batch, $schema, onError: function (\Throwable $e, $entity) use (&$failed): void {
                 $failed[] = $entity->id;
             });
 
@@ -319,13 +261,11 @@ class AttributePersisterTest extends FeatureTestCase
         ]);
 
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
 
-        $registry = app(LocaleRegistry::class);
-        $field = new Text($multiAttr, $registry, app(EnumRegistry::class));
+        $field = new Text($multiAttr, app(LocaleRegistry::class), app(EnumRegistry::class));
         $field->fill(['tag1', 'tag2', 'tag3']);
 
-        $persister->persist(collect([$field]));
+        $this->writer()->write('product', [$product->id => [$field]]);
 
         $count = DB::table('entity_attribute')
             ->where('entity_type', 'product')
@@ -336,7 +276,7 @@ class AttributePersisterTest extends FeatureTestCase
         $this->assertSame(3, $count);
     }
 
-    public function test_flush_reports_the_failing_entity_when_another_type_shares_its_key(): void
+    public function test_sync_reports_the_failing_entity_when_another_type_shares_its_key(): void
     {
         \Illuminate\Support\Facades\Schema::create('services', function (\Illuminate\Database\Schema\Blueprint $table) {
             $table->id();
@@ -349,19 +289,20 @@ class AttributePersisterTest extends FeatureTestCase
         $this->assertSame($product->getKey(), $service->getKey());
 
         $dangling = $this->createAttribute($this->textType, ['code' => 'temp', 'entity_types' => ['service']]);
-        $danglingField = $this->makeTextField($dangling, 'Orphan');
+
+        $services = Attributes::schema('service');
+        $services->attributes();
 
         $this->enforceForeignKeys();
         Attribute::query()->whereKey($dangling->id)->forceDelete();
 
-        $persister = app(BatchAttributePersister::class);
-        $persister->add($service, collect([$danglingField]));
-        $persister->add($product, collect([$this->makeTextField($this->titleAttr, 'Good')]));
-
         $failed = [];
-        $persister->flush(function (\Throwable $e, $entity) use (&$failed): void {
+        $onError = function (\Throwable $e, $entity) use (&$failed): void {
             $failed[] = $entity;
-        });
+        };
+
+        Attributes::sync(collect([['entity' => $service, 'data' => ['temp' => 'Orphan']]]), $services, onError: $onError);
+        Attributes::sync(collect([['entity' => $product, 'data' => ['title' => 'Good']]]), onError: $onError);
 
         $this->assertCount(1, $failed);
         $this->assertInstanceOf(\Jurager\Eav\Tests\Fixtures\Service::class, $failed[0]);

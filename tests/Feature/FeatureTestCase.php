@@ -13,12 +13,7 @@ use Jurager\Eav\Models\AttributeEnum;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Models\EntityAttribute;
 use Jurager\Eav\Models\Locale;
-use Jurager\Eav\Registries\AttributeGroupRegistry;
-use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Eav\Registries\AttributeTypeRegistry;
-use Jurager\Eav\Registries\EnumRegistry;
-use Jurager\Eav\Registries\LocaleRegistry;
-use Jurager\Eav\Registries\SchemaRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Schema\SchemaSynchronizer;
 use Jurager\Eav\Tests\Fixtures\Product;
 use Jurager\Eav\Tests\TestCase;
@@ -41,12 +36,7 @@ abstract class FeatureTestCase extends TestCase
             $table->timestamps();
         });
 
-        app(LocaleRegistry::class)->forget();
-        app(SchemaRegistry::class)->forget();
-        app(EnumRegistry::class)->forget();
-        app(AttributeTypeRegistry::class)->forget();
-        app(AttributeGroupRegistry::class)->forget();
-        app(AttributeRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
     }
 
     protected function tearDown(): void

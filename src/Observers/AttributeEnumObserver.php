@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Observers;
 
 use Jurager\Eav\Models\AttributeEnum;
-use Jurager\Eav\Registries\EnumRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Search\Index\Synchronizer;
 
 /**
@@ -14,7 +14,7 @@ use Jurager\Eav\Search\Index\Synchronizer;
 class AttributeEnumObserver
 {
     public function __construct(
-        protected EnumRegistry $enums,
+        protected SchemaCache $cache,
         protected Synchronizer $indexes,
     ) {
     }
@@ -31,7 +31,7 @@ class AttributeEnumObserver
 
     protected function refresh(AttributeEnum $enum): void
     {
-        $this->enums->forget($enum->attribute_id);
+        $this->cache->clear();
 
         $this->indexes->enum($enum);
     }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
-use Jurager\Eav\Attributes\Persistence\AttributePersister;
+use Jurager\Eav\Attributes\ValueWriter;
 use Jurager\Eav\Fields\Text;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\EntityAttribute;
@@ -41,7 +41,6 @@ class EntityAttributeTranslationsCascadeTest extends FeatureTestCase
         ]);
 
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
         $field = new Text($this->attr, app(LocaleRegistry::class), app(EnumRegistry::class));
 
         $field->fill([
@@ -49,7 +48,7 @@ class EntityAttributeTranslationsCascadeTest extends FeatureTestCase
             ['locale_id' => $this->ruLocaleId, 'values' => 'Цвет'],
         ]);
 
-        $persister->persist(collect([$field]));
+        app(ValueWriter::class)->write('product', [$product->id => [$field]]);
 
         $this->row = EntityAttribute::query()
             ->where('entity_type', 'product')

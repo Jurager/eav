@@ -88,7 +88,7 @@ class EntityAttribute extends Model
         $entityType = $value->attributes['entity_type'] ?? null;
         $attributeId = $value->attributes['attribute_id'] ?? null;
 
-        if ($entityType !== null && $attributeId !== null && ($attribute = app(AttributeRegistry::class)->cached($entityType, (int) $attributeId)) !== null) {
+        if ($entityType !== null && $attributeId !== null && ($attribute = app(AttributeRegistry::class)->get($entityType, (int) $attributeId)) !== null) {
             $value->setRelation('attribute', $attribute);
         }
 

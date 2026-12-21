@@ -39,13 +39,11 @@ class SelectFieldTest extends TestCase
         $this->localeRegistry->shouldReceive('code')->andReturn('en');
 
         $this->enumRegistry = Mockery::mock(EnumRegistry::class);
-        $this->enumRegistry->shouldReceive('isValidId')
-            ->andReturnUsing(fn ($attrId, $id) => isset($this->validEnumIds[$id]));
         $this->enumRegistry->shouldReceive('coerce')
             ->andReturnUsing(fn ($attrId, $value) => is_numeric($value) ? $value : (is_string($value) ? ($this->enumIdsByCode[$value] ?? null) : null));
         $this->enumRegistry->shouldReceive('find')
             ->byDefault()
-            ->andReturnNull();
+            ->andReturnUsing(fn ($attrId, $id) => isset($this->validEnumIds[$id]) ? (new AttributeEnum)->forceFill(['id' => $id]) : null);
     }
 
     private function makeAttribute(array $attributes = []): Attribute

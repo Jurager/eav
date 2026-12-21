@@ -8,7 +8,6 @@ use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Jurager\Eav\Attributes\Persistence\AttributePersister;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Exceptions\UnknownAttributeException;
 use Jurager\Eav\Fields\Field;
@@ -22,21 +21,19 @@ class AttributeManager
     /** @var array<string, Field> Fields holding the entity's values, by attribute code. */
     private array $fields = [];
 
-    /**
-     * Whether every field of the schema has been loaded.
-     */
-    private bool $complete = false;
-
     /** @var array<string, Field> Unsaved fields keyed by code. */
     private array $dirty = [];
 
-    private int $schemaRevision = -1;
+    /** Whether every field of the schema has been loaded. */
+    private bool $complete = false;
+
+    private int $revision = -1;
 
     public function __construct(
         private readonly Attributable $entity,
         private readonly EntitySchema $schema,
         private readonly EntityValues $values,
-        private readonly AttributePersister $persister,
+        private readonly ValueWriter $writer,
         private readonly LocaleRegistry $locales,
     ) {}
 
@@ -54,11 +51,21 @@ class AttributeManager
     }
 
     /**
+     * Get the reader of the entity's stored rows.
+     *
+     * @internal
+     */
+    public function stored(): EntityValues
+    {
+        return $this->values;
+    }
+
+    /**
      * Load every field of the schema not loaded yet.
      */
     public function ensureSchema(): static
     {
-        $this->refreshSchema();
+        $this->follow();
 
         if (! $this->complete) {
             $this->load($this->schema->attributes()->reject(fn ($attribute) => isset($this->fields[$attribute->code])));
@@ -75,9 +82,9 @@ class AttributeManager
      */
     public function ensureFields(array $codes): static
     {
-        $this->refreshSchema();
+        $this->follow();
 
-        $missing = array_values(array_diff($codes, array_keys($this->fields)));
+        $missing = array_diff($codes, array_keys($this->fields));
 
         if ($missing !== [] && ! $this->complete) {
             $this->load($this->schema->only($missing));
@@ -93,7 +100,7 @@ class AttributeManager
      */
     public function fields(): array
     {
-        $this->refreshSchema();
+        $this->follow();
 
         return $this->fields;
     }
@@ -103,7 +110,13 @@ class AttributeManager
      */
     public function field(string $code): ?Field
     {
-        return $this->ensureFields([$code])->fields[$code] ?? null;
+        $this->follow();
+
+        if (! isset($this->fields[$code]) && ! $this->complete) {
+            $this->load($this->schema->only([$code]));
+        }
+
+        return $this->fields[$code] ?? null;
     }
 
     /**
@@ -113,15 +126,7 @@ class AttributeManager
     {
         $field = $this->field($code);
 
-        if ($field === null) {
-            return null;
-        }
-
-        if ($localeId === null && $field->isLocalizable()) {
-            $localeId = $this->locales->current();
-        }
-
-        return $field->value($localeId);
+        return $field?->value($localeId ?? ($field->isLocalizable() ? $this->locales->current() : null));
     }
 
     /**
@@ -133,7 +138,11 @@ class AttributeManager
     {
         $field = $this->fieldOrFail($code);
 
-        $field->set($value, $this->localeFor($field, $localeId, $value));
+        if ($localeId === null && $field->isLocalizable() && ! $field->isTranslationList($value)) {
+            $localeId = $this->locales->current();
+        }
+
+        $field->set($value, $localeId);
         $this->dirty[$code] = $field;
 
         return $this;
@@ -148,7 +157,7 @@ class AttributeManager
     {
         $field = $this->fieldOrFail($code);
 
-        $field->add($value, $this->localeFor($field, $localeId));
+        $field->add($value, $localeId ?? ($field->isLocalizable() ? $this->locales->current() : null));
         $this->dirty[$code] = $field;
 
         return $this;
@@ -173,38 +182,25 @@ class AttributeManager
     }
 
     /**
-     * Resolve the locale for a value or translation payload.
-     */
-    private function localeFor(?Field $field, ?int $localeId, mixed $value = null): ?int
-    {
-        if ($localeId !== null || $field === null || ! $field->isLocalizable() || $field->isTranslationList($value)) {
-            return $localeId;
-        }
-
-        return $this->locales->current();
-    }
-
-    /**
      * Save dirty attributes, removing values set to null.
      *
      * @throws UnknownAttributeException
      */
     public function save(?string $code = null): void
     {
-        $fields = $code !== null ? [$code => $this->fieldOrFail($code)] : $this->getDirty();
+        $fields = $code !== null ? [$code => $this->fieldOrFail($code)] : $this->dirty;
 
         if ($fields === []) {
             return;
         }
 
         $this->assertAvailable($fields);
-        $filled = array_filter($fields, static fn (Field $field): bool => $field->isFilled());
+
+        $filled = $this->write($fields);
         $emptied = array_diff_key($fields, $filled);
 
-        $this->persister->persist(collect($filled));
-
         if ($emptied !== []) {
-            $this->persister->detach(array_values(array_map(static fn (Field $field): int => (int) $field->attribute()->getKey(), $emptied)));
+            $this->detach(array_values(array_map(static fn (Field $field): int => $field->attribute()->getKey(), $emptied)));
         }
 
         $this->dirty = array_diff_key($this->dirty, $fields);
@@ -218,11 +214,13 @@ class AttributeManager
     public function attach(array $fields): void
     {
         $this->assertAvailable($fields);
+
         $changed = array_filter($fields, $this->differsFromStored(...), ARRAY_FILTER_USE_BOTH);
-        $this->fields = [...$this->fields, ...$fields];
+
+        $this->fields = array_replace($this->fields, $fields);
         $this->dirty = array_diff_key($this->dirty, $fields);
 
-        $this->persister->persist($this->filled($changed));
+        $this->write($changed);
     }
 
     /**
@@ -233,11 +231,12 @@ class AttributeManager
     public function replace(array $fields): void
     {
         $this->assertAvailable($fields);
+
         $this->fields = $fields;
         $this->complete = false;
         $this->dirty = [];
 
-        $this->persister->replace($this->filled($fields));
+        $this->writer->replace($this->entity, self::filled($fields));
     }
 
     /**
@@ -247,8 +246,7 @@ class AttributeManager
      */
     public function detach(array $attributeIds): void
     {
-
-        $this->persister->detach($attributeIds);
+        $this->writer->detach($this->entity, $attributeIds);
     }
 
     /**
@@ -261,31 +259,6 @@ class AttributeManager
     public function fill(array $data, ?callable $onRejected = null): Collection
     {
         return $this->schema->fill($data, $this->entity, $onRejected);
-    }
-
-    /**
-     * Get which of the given attributes were never read ahead for this entity.
-     *
-     * @param  list<int|string>  $attributeIds
-     * @return list<int|string>
-     *
-     * @internal
-     */
-    public function unread(array $attributeIds): array
-    {
-        return $this->values->unread($attributeIds);
-    }
-
-    /**
-     * Keep rows read together with those of other entities until a field asks for them.
-     *
-     * @param  list<int|string>  $attributeIds
-     *
-     * @internal
-     */
-    public function prefetch(array $attributeIds, Collection $own, ?Collection $inherited): void
-    {
-        $this->values->prefetch($attributeIds, $own, $inherited);
     }
 
     /**
@@ -305,27 +278,28 @@ class AttributeManager
         return $this->field($code) ?? throw UnknownAttributeException::code($code, $this->entity->getEntityType());
     }
 
-    private function refreshSchema(): void
+    /**
+     * Drop the fields that left the schema since they were loaded.
+     */
+    private function follow(): void
     {
         $revision = $this->schema->revision();
 
-        if ($this->schemaRevision === $revision) {
+        if ($this->revision === $revision) {
             return;
         }
 
-        $fields = array_replace($this->fields, $this->dirty);
-        $this->fields = $this->schema->filterFields($fields);
+        $this->fields = $this->schema->filterFields(array_replace($this->fields, $this->dirty));
         $this->complete = false;
-        $this->schemaRevision = $revision;
+        $this->revision = $revision;
     }
 
     /** @param array<string, Field> $fields */
     private function assertAvailable(array $fields): void
     {
-        $this->refreshSchema();
-        $available = $this->schema->filterFields($fields);
+        $this->follow();
 
-        foreach (array_diff_key($fields, $available) as $field) {
+        foreach (array_diff_key($fields, $this->schema->filterFields($fields)) as $field) {
             throw UnknownAttributeException::code($field->attribute()->code, $this->entity->getEntityType());
         }
     }
@@ -363,11 +337,28 @@ class AttributeManager
     }
 
     /**
+     * Write the fields that hold a value.
+     *
      * @param  array<string, Field>  $fields
-     * @return Collection<string, Field>
+     * @return array<string, Field> The written fields.
      */
-    private function filled(array $fields): Collection
+    private function write(array $fields): array
     {
-        return collect($fields)->filter(static fn (Field $field): bool => $field->isFilled());
+        $filled = self::filled($fields);
+
+        if ($filled !== []) {
+            $this->writer->write($this->entity->getEntityType(), [$this->entity->getKey() => $filled]);
+        }
+
+        return $filled;
+    }
+
+    /**
+     * @param  array<string, Field>  $fields
+     * @return array<string, Field>
+     */
+    private static function filled(array $fields): array
+    {
+        return array_filter($fields, static fn (Field $field): bool => $field->isFilled());
     }
 }

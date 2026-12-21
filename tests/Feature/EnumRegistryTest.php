@@ -6,6 +6,7 @@ namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
 use Jurager\Eav\Registries\EnumRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 
 class EnumRegistryTest extends FeatureTestCase
 {
@@ -20,7 +21,7 @@ class EnumRegistryTest extends FeatureTestCase
         $this->createAttribute($textType, ['code' => 'color']);
 
         $this->registry = app(EnumRegistry::class);
-        $this->registry->forget();
+        app(SchemaCache::class)->clear();
     }
 
     public function test_all_returns_empty_collection_when_no_enums(): void
@@ -69,7 +70,7 @@ class EnumRegistryTest extends FeatureTestCase
         $this->createEnum($attr, 'yes');
         $this->registry->all($attr->id);
 
-        $this->registry->forget($attr->id);
+        app(SchemaCache::class)->clear();
 
         $enum2 = $this->createEnum($attr, 'no');
 
@@ -90,7 +91,7 @@ class EnumRegistryTest extends FeatureTestCase
         $this->registry->all($attr1->id);
         $this->registry->all($attr2->id);
 
-        $this->registry->forget();
+        app(SchemaCache::class)->clear();
 
         $e3 = $this->createEnum($attr1, 'c');
         $e4 = $this->createEnum($attr2, 'd');

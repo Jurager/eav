@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace Jurager\Eav\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\JoinClause;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Eav\Registries\LocaleRegistry;
 use Jurager\Filterable\Contracts\SortResolver;
 
 class AttributeSortResolver implements SortResolver
@@ -18,7 +16,7 @@ class AttributeSortResolver implements SortResolver
     public function __construct(
         private readonly AttributeRegistry $attributes,
         private readonly FieldFactory $fields,
-        private readonly LocaleRegistry $locales,
+        private readonly TranslationSortResolver $translations,
     ) {}
 
     /**
@@ -27,66 +25,26 @@ class AttributeSortResolver implements SortResolver
     public function sort(Builder $query, string $field, string $direction, array $context): bool
     {
         $model = $query->getModel();
-
-        if (str_contains($field, '.') || ! $model instanceof Attributable) {
-            return false;
-        }
-
-        $entityType = $model->getEntityType();
-        $attribute = $this->attributes->forCodes($entityType, [$field])->first();
+        $attribute = $model instanceof Attributable ? $this->attributes->find($model->getEntityType(), $field) : null;
 
         // Not an attribute of this entity, or one the query may not be sorted by — leave the field to the remaining resolvers.
         if ($attribute === null || (method_exists($model, 'isFilterableBy') && ! $model->isFilterableBy($attribute))) {
             return false;
         }
 
-        $eavField = $this->fields->make($attribute);
+        $values = new Eav::$entityAttributeModel;
+        $table = $values->getTable().' as _ea';
+        $ofEntity = static fn (Builder $rows): Builder => $rows
+            ->whereColumn('_ea.entity_id', $model->getQualifiedKeyName())
+            ->where('_ea.entity_type', $model->getEntityType())
+            ->where('_ea.attribute_id', $attribute->getKey());
 
-        $qualifiedKey = $model->qualifyColumn($model->getKeyName());
-        $valuesClass = Eav::$entityAttributeModel;
-        $values = new $valuesClass;
+        $field = $this->fields->make($attribute);
 
-        $subquery = $values->newQuery()
-            ->from($values->getTable().' as _ea')
-            ->whereColumn('_ea.entity_id', $qualifiedKey)
-            ->where('_ea.entity_type', $entityType)
-            ->where('_ea.attribute_id', $eavField->attribute()->getAttribute('id'))
-            ->orderBy('_ea.id')
-            ->limit(1);
-
-        if ($eavField->isLocalizable()) {
-            $localeId = $this->resolveLocaleId();
-            $translationsClass = Eav::$entityTranslationModel;
-            $translations = new $translationsClass;
-            $valuesType = $values->getMorphClass();
-
-            $subquery
-                ->join($translations->getTable().' as _et', function (JoinClause $join) use ($localeId, $valuesType): void {
-                    $join->on('_et.entity_id', '=', '_ea.id')
-                        ->where('_et.entity_type', '=', $valuesType);
-
-                    if ($localeId !== null) {
-                        $join->where('_et.locale_id', '=', $localeId);
-                    }
-                })
-                ->orderBy('_et.locale_id')
-                ->select('_et.label');
-        } else {
-            $subquery->select('_ea.'.$eavField->column()->value);
-        }
-
-        $query->orderBy($subquery, $direction);
+        $query->orderBy($field->isLocalizable()
+            ? $this->translations->labels($values->getMorphClass())->join($table, '_ea.id', '=', '_et.entity_id')->reorder('_ea.id')->orderBy('_et.locale_id')->where($ofEntity)
+            : $values->newQuery()->from($table)->select('_ea.'.$field->column()->value)->orderBy('_ea.id')->limit(1)->where($ofEntity), $direction);
 
         return true;
-    }
-
-    /**
-     * Resolve the current locale ID from registry.
-     */
-    private function resolveLocaleId(): ?int
-    {
-        $codes = $this->locales->get();
-
-        return empty($codes) ? null : $this->locales->find($codes[0]);
     }
 }

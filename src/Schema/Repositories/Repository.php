@@ -8,13 +8,25 @@ use Closure;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Jurager\Eav\Schema\SchemaSynchronizer;
 use Jurager\Eav\Translation\TranslationRepository;
 
+/**
+ * Writes one kind of schema records together with their labels, and announces the changes.
+ *
+ * @template TModel of Model
+ */
 abstract class Repository
 {
+    /** @var class-string Event of a created record. */
+    protected const string CREATED = '';
+
+    /** @var class-string Event of an updated record. */
+    protected const string UPDATED = '';
+
+    /** @var class-string Event of a deleted record. */
+    protected const string DELETED = '';
+
     public function __construct(
         protected TranslationRepository $translations,
         protected Dispatcher $events,
@@ -22,131 +34,120 @@ abstract class Repository
     ) {}
 
     /**
-     * Return the class name of the associated model.
+     * Start a query for the records.
+     *
+     * @return Builder<TModel>
      */
-    abstract protected function modelClass(): string;
+    abstract protected function query(): Builder;
 
     /**
-     * Get the base query builder for the model.
+     * Query of the records sorted together with the given one.
+     *
+     * @return Builder<TModel>
      */
-    protected function query(): Builder
+    abstract protected function siblings(Model $model): Builder;
+
+    /**
+     * Find a record by ID.
+     *
+     * @return TModel
+     */
+    public function find(int $id): Model
     {
-        return $this->modelClass()::query();
+        return $this->query()->findOrFail($id);
     }
 
     /**
-     * Run a callback within a transaction on the connection the model is stored on.
+     * Create a record with its labels.
+     *
+     * @return TModel
      */
-    protected function transaction(Closure $callback): mixed
+    public function create(array $data): Model
     {
-        return (new ($this->modelClass()))->getConnection()->transaction($callback);
-    }
-
-    /**
-     * Create a record within a transaction and save translations.
-     */
-    protected function createRecord(callable $factory, array $translations): Model
-    {
-        return $this->transaction(function () use ($factory, $translations): Model {
-            $model = $factory();
-            $this->saveTranslations($model, $translations);
+        $model = $this->transaction(function () use ($data): Model {
+            $model = $this->query()->create($data);
+            $this->saveTranslations($model, $data);
 
             return $model;
         });
+
+        $this->events->dispatch(new (static::CREATED)($model));
+
+        return $model;
     }
 
     /**
-     * Update a record within a transaction and save translations.
+     * Update a record, replacing its labels when some are given.
+     *
+     * @param  TModel  $model
+     * @return TModel
      */
-    protected function updateRecord(Model $model, array $data, array $translations): Model
+    public function update(Model $model, array $data): Model
     {
-        return $this->transaction(function () use ($model, $data, $translations): Model {
+        $this->transaction(function () use ($model, $data): void {
             $model->update($data);
-            $this->saveTranslations($model, $translations);
-
-            return $model;
+            $this->saveTranslations($model, $data);
         });
+
+        $this->events->dispatch(new (static::UPDATED)($model->fresh()));
+
+        return $model;
     }
 
     /**
-     * Clone, delete, and return a snapshot of the model.
+     * Delete a record.
+     *
+     * @param  TModel  $model
      */
-    protected function deleteRecord(Model $model): Model
+    public function delete(Model $model): void
     {
         $snapshot = clone $model;
 
         $model->delete();
 
-        return $snapshot;
+        $this->events->dispatch(new (static::DELETED)($snapshot));
     }
 
     /**
-     * Apply sort order to a collection of models.
+     * Move a record to a zero-based position among its siblings.
+     *
+     * @param  TModel  $model
+     * @return TModel
      */
-    protected function applySort(Collection $reordered): void
+    public function sort(Model $model, int $position): Model
     {
-        $this->transaction(function () use ($reordered): void {
-            $reordered->each(function (Model $item, int $index): void {
-                $item->sort = $index;
-                $item->saveQuietly();
-            });
+        $this->transaction(function () use ($model, $position): void {
+            [$moved, $others] = $this->siblings($model)->orderBy('sort')->orderBy('id')->get()
+                ->partition(static fn (Model $sibling): bool => $sibling->is($model));
+
+            $others = $others->values();
+            $others->splice(max(0, min($position, $others->count())), 0, $moved->all());
+
+            foreach ($others as $index => $sibling) {
+                $sibling->sort = $index;
+                $sibling->saveQuietly();
+            }
         });
+
+        // Nothing but this event tells about the new order.
+        $this->sync->clear();
+        $this->events->dispatch(new (static::UPDATED)($model = $model->fresh()));
+
+        return $model;
     }
 
     /**
-     * Extract translations from the data array.
+     * Run a callback within a transaction on the connection the records are stored on.
      */
-    protected function extractTranslations(array &$data): array
+    protected function transaction(Closure $callback): mixed
     {
-        $translations = $data['translations'] ?? [];
-        unset($data['translations']);
-
-        return $translations;
+        return $this->query()->getConnection()->transaction($callback);
     }
 
-    /**
-     * Save translations for the given model.
-     */
-    protected function saveTranslations(Model $model, array $translations): void
+    protected function saveTranslations(Model $model, array $data): void
     {
-        if (! empty($translations)) {
-            $this->translations->save($model, $translations);
+        if (($data['translations'] ?? []) !== []) {
+            $this->translations->save($model, $data['translations']);
         }
-    }
-
-    /**
-     * Save translations for a batch of models — the batch counterpart to saveTranslations().
-     */
-    protected function saveBatchTranslations(Collection $saved, array $translationMap, Carbon $now): void
-    {
-        $batch = $saved
-            ->filter(fn (Model $model, string $key) => ! empty($translationMap[$key]))
-            ->map(fn (Model $model, string $key) => [$model, $translationMap[$key]])
-            ->values()
-            ->all();
-
-        if (! empty($batch)) {
-            $this->translations->batch($batch, $now);
-        }
-    }
-
-    /**
-     * Reorder items in a collection.
-     */
-    protected function reorder(Collection $items, int $id, int $targetIndex): Collection
-    {
-        $list = $items->values();
-        $currentIndex = $list->search(static fn (Model $item): bool => $item->getKey() == $id);
-
-        if ($currentIndex === false) {
-            return $list;
-        }
-
-        $item = $list->splice($currentIndex, 1)->first();
-        $targetIndex = max(0, min($targetIndex, $list->count()));
-
-        $list->splice($targetIndex, 0, [$item]);
-
-        return $list->values();
     }
 }

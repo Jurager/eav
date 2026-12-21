@@ -190,7 +190,7 @@ class Select extends Field
                 return $this->addError(__('eav::attributes.validation.invalid_value'));
             }
 
-            if (! $this->enumRegistry->isValidId($this->attribute->getAttribute('id'), (int) $id)) {
+            if ($this->enumRegistry->find($this->attribute->getAttribute('id'), (int) $id) === null) {
                 return $this->addError(__('eav::attributes.validation.invalid_enum'));
             }
         }

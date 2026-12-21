@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
-use Jurager\Eav\Attributes\Persistence\AttributePersister;
+use Jurager\Eav\Attributes\ValueWriter;
 use Jurager\Eav\Fields\Text;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Registries\EnumRegistry;
@@ -128,10 +128,9 @@ class LocalizableFieldTest extends FeatureTestCase
     // Persisting localizable values
     // -----------------------------------------------------------------------
 
-    public function test_persister_saves_localizable_field_to_translations_table(): void
+    public function test_writer_saves_localizable_field_to_translations_table(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
         $registry = app(LocaleRegistry::class);
         $field = new Text($this->attr, $registry, app(EnumRegistry::class));
 
@@ -140,7 +139,7 @@ class LocalizableFieldTest extends FeatureTestCase
             ['locale_id' => $this->frLocaleId, 'values' => 'Couleur'],
         ]);
 
-        $persister->persist(collect([$field]));
+        app(ValueWriter::class)->write('product', [$product->id => [$field]]);
 
         // entity_attribute row should have null value_text
         $row = DB::table('entity_attribute')
@@ -162,10 +161,9 @@ class LocalizableFieldTest extends FeatureTestCase
         $this->assertCount(2, $translations);
     }
 
-    public function test_persister_saves_correct_translation_labels(): void
+    public function test_writer_saves_correct_translation_labels(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
         $registry = app(LocaleRegistry::class);
         $field = new Text($this->attr, $registry, app(EnumRegistry::class));
 
@@ -174,7 +172,7 @@ class LocalizableFieldTest extends FeatureTestCase
             ['locale_id' => $this->frLocaleId, 'values' => 'Couleur'],
         ]);
 
-        $persister->persist(collect([$field]));
+        app(ValueWriter::class)->write('product', [$product->id => [$field]]);
 
         $eaRow = DB::table('entity_attribute')->where('entity_type', 'product')->first();
 
@@ -195,7 +193,6 @@ class LocalizableFieldTest extends FeatureTestCase
     public function test_updating_localizable_field_prunes_removed_locale(): void
     {
         $product = $this->createProduct();
-        $persister = app(AttributePersister::class, ['entity' => $product]);
         $registry = app(LocaleRegistry::class);
         $field = new Text($this->attr, $registry, app(EnumRegistry::class));
 
@@ -204,14 +201,14 @@ class LocalizableFieldTest extends FeatureTestCase
             ['locale_id' => $this->enLocaleId, 'values' => 'Color'],
             ['locale_id' => $this->frLocaleId, 'values' => 'Couleur'],
         ]);
-        $persister->persist(collect([$field]));
+        app(ValueWriter::class)->write('product', [$product->id => [$field]]);
 
         // Update with only EN — FR should be removed
         $field2 = new Text($this->attr, $registry, app(EnumRegistry::class));
         $field2->fill([
             ['locale_id' => $this->enLocaleId, 'values' => 'Colour'],
         ]);
-        $persister->persist(collect([$field2]));
+        app(ValueWriter::class)->write('product', [$product->id => [$field2]]);
 
         $eaRow = DB::table('entity_attribute')->where('entity_type', 'product')->first();
 

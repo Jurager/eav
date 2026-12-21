@@ -106,6 +106,14 @@ trait HasAttributes
     }
 
     /**
+     * A queued copy reads its values anew.
+     */
+    public function __sleep()
+    {
+        return array_values(array_diff(parent::__sleep(), ['attributeManager']));
+    }
+
+    /**
      * Fallback to EAV attribute reading for undefined properties.
      */
     public function getAttribute($key)

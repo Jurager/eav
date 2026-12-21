@@ -15,6 +15,7 @@ use Jurager\Eav\Fields\Text;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Fixtures\Product;
 
 class AttributeManagerTest extends FeatureTestCase
@@ -44,7 +45,7 @@ class AttributeManagerTest extends FeatureTestCase
         $this->assertInstanceOf(AttributeManager::class, $manager);
     }
 
-    public function test_field_queries_only_the_requested_code_not_the_whole_available_schema(): void
+    public function test_field_reads_the_definitions_of_the_entity_type_once(): void
     {
         foreach (['a', 'b', 'c', 'd', 'e'] as $code) {
             $this->createAttribute($this->textType, ['code' => $code]);
@@ -56,16 +57,17 @@ class AttributeManagerTest extends FeatureTestCase
 
         $field = $product->eav()->field('c');
 
-        // The registry's once-per-request freshness check (count/max over the table) reads no definitions.
+        $product->eav()->field('a');
+        $this->createProduct()->eav()->field('e');
+
         $attributesQueries = array_values(array_filter(
             DB::getQueryLog(),
-            static fn (array $query): bool => str_contains($query['query'], '"attributes"') && ! str_contains($query['query'], 'count(*)')
+            static fn (array $query): bool => str_contains($query['query'], 'from "attributes"')
         ));
 
         $this->assertNotNull($field);
-        $this->assertCount(1, $attributesQueries, 'field() should read definitions from the attributes table exactly once.');
-        $this->assertContains('c', $attributesQueries[0]['bindings']);
-        $this->assertNotContains('a', $attributesQueries[0]['bindings'], 'the query should be scoped to the requested code, not the whole available schema.');
+        $this->assertCount(1, $attributesQueries, 'definitions are read from the attributes table exactly once.');
+        $this->assertSame(['product'], $attributesQueries[0]['bindings']);
     }
 
     public function test_field_does_not_query_the_attributes_own_translations(): void
@@ -192,7 +194,7 @@ class AttributeManagerTest extends FeatureTestCase
         $manager->set('title', 'Widget', $enId);
         $manager->save('title');
 
-        app(LocaleRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
         $this->app['config']->set('app.locale', 'en');
 
         $this->assertSame('Widget', Attributes::for($product->fresh())->value('title'));

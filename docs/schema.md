@@ -143,7 +143,7 @@ Schema::findType(1);
 
 ```php
 $attributes = Schema::attributes()
-    ->forEntityType('product')
+    ->forEntity('product')
     ->paginate(15);
 
 $enums  = Schema::enums($attribute)->orderBy('sort')->get();

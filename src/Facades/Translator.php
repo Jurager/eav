@@ -25,6 +25,9 @@ use Jurager\Eav\Translation\Translator as Service;
  */
 class Translator extends Facade
 {
+    /** The service lasts for one request. */
+    protected static $cached = false;
+
     protected static function getFacadeAccessor(): string
     {
         return Service::class;

@@ -9,34 +9,27 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Support\Collection;
-use Jurager\Eav\Attributes\Persistence\ValueWriter;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Models\Attribute;
+use Jurager\Eav\Models\EntityAttribute;
+use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
 use Jurager\Eav\Relations\FieldValues;
 
 /**
- * Resolve an entity's stored and inherited attribute values.
+ * Read the attribute values an entity stores and, for a variant, the ones it takes from its parent.
  */
 class EntityValues
 {
-    /**
-     * Relations a listed value row is rendered with.
-     */
-    private const array LISTED_WITH = [
-        'attribute.type', 'attribute.group.translations', 'attribute.translations', 'attribute.enums.translations', 'translations',
-    ];
-
-    /** @var array<int|string, list<Model>|null> Rows read ahead of the fields that need them, by attribute ID; null once taken or stale. */
-    private array $prefetched = [];
+    /** @var array<int|string, list<EntityAttribute>|null> Rows read ahead of the fields that need them, by attribute ID; null once taken or stale. */
+    private array $ahead = [];
 
     /** Writes made when the rows were read ahead. */
-    private int $prefetchedAt = 0;
+    private int $aheadOf = 0;
 
     public function __construct(
         private readonly Attributable $entity,
@@ -44,61 +37,14 @@ class EntityValues
     ) {}
 
     /**
-     * Rows of the given attributes.
+     * Get the rows of the given attributes for their fields, with translations in every language.
      *
      * @param  Collection<int, Attribute>  $attributes
-     * @return Collection<int, Model>
+     * @return Collection<int, EntityAttribute>
      */
     public function of(Collection $attributes): Collection
     {
-        if ($attributes->isEmpty()) {
-            return new EloquentCollection;
-        }
-
-        $attributeIds = $attributes->pluck('id')->all();
-
-        if (($loaded = $this->loaded($attributeIds)) !== null) {
-            return $loaded->values();
-        }
-
-        $translated = $attributes->contains('localizable', true);
-
-        if (($prefetched = $this->prefetched($attributeIds, $translated)) !== null) {
-            return $prefetched;
-        }
-
-        return $this->query()
-            ->whereIn('attribute_id', $attributeIds)
-            ->when($translated, FieldValues::withTranslations(...))
-            ->get();
-    }
-
-    /**
-     * Get which of the given attributes were never read ahead for this entity.
-     *
-     * @param  list<int|string>  $attributeIds
-     * @return list<int|string>
-     */
-    public function unread(array $attributeIds): array
-    {
-        return array_values(array_filter($attributeIds, fn (int|string $id): bool => ! array_key_exists($id, $this->prefetched)));
-    }
-
-    /**
-     * Keep rows read together with those of other entities until a field asks for them.
-     *
-     * @param  list<int|string>  $attributeIds
-     * @param  Collection<int, Model>  $own
-     * @param  Collection<int, Model>|null  $inherited  Rows of the parent; null for an entity that is not a variant.
-     */
-    public function prefetch(array $attributeIds, Collection $own, ?Collection $inherited): void
-    {
-        $rows = ($inherited === null ? $own : $this->inherit($own, $inherited))->groupBy('attribute_id');
-        $this->dropStaleRows();
-
-        foreach ($attributeIds as $id) {
-            $this->prefetched[$id] = $rows->get($id)?->all() ?? [];
-        }
+        return $this->loaded($attributes->map(static fn (Attribute $attribute) => $attribute->getKey())->all()) ?? $this->take($attributes);
     }
 
     /**
@@ -106,253 +52,275 @@ class EntityValues
      *
      * @param  list<string>|null  $codes
      * @param  (Closure(Builder): mixed)|null  $constraint
+     * @return Collection<int, EntityAttribute>|LengthAwarePaginator<int, EntityAttribute>
      */
     public function list(?array $codes = null, ?int $perPage = null, ?Closure $constraint = null): Collection|LengthAwarePaginator
     {
-        // No codes asked for, no rows — the same whether the relation is loaded or not.
-        if ($codes === []) {
-            return $perPage === null ? new EloquentCollection : new Paginator([], 0, $perPage);
-        }
-
-        $fields = [];
-        $field = function (Attribute $attribute) use (&$fields): Field {
-            return $fields[spl_object_id($attribute)] ??= $this->fields->make($attribute)->forEntity($this->entity);
-        };
-
-        $resolve = static function (Model $row) use ($field): Model {
-            $row->setAttribute('value', $field($row->attribute)->read($row));
-
-            return $row;
-        };
-
-        if ($perPage === null && $constraint === null && ($loaded = $this->loaded()) !== null) {
-            $rows = $codes === null ? $loaded : $this->withAttributes($loaded)->filter(
-                static fn (Model $row): bool => in_array($row->attribute?->code, $codes, true),
+        if ($perPage === null && $constraint === null) {
+            $rows = self::load($this->loaded() ?? self::read([$this->entity])[0], 'attribute')->filter(
+                static fn (EntityAttribute $row): bool => $row->attribute !== null && ($codes === null || in_array($row->attribute->code, $codes, true)),
             );
 
-            $this->loadMissingRowRelations($rows);
-            $this->loadOwnerRelations($rows, $field);
-
-            return $rows->map($resolve)->values();
+            return $this->resolve($rows->values());
         }
 
-        $query = $this->query();
+        $query = Eav::$entityAttributeModel::query()
+            ->forEntity($this->entity)
+            ->whereHas('attribute', static fn (Builder $attribute) => $attribute->when($codes !== null, static fn (Builder $query) => $query->whereIn('code', $codes)));
 
         if ($constraint !== null) {
             $constraint($query);
         }
 
-        $query
-            ->when(
-                $codes,
-                fn (Builder $query) => $query->whereHas('attribute', fn (Builder $attribute) => $attribute->whereIn('code', $codes)),
-                fn (Builder $query) => $query->whereHas('attribute'),
-            )
-            ->with(self::LISTED_WITH);
-
         if ($perPage === null) {
-            $rows = $query->get();
-            $this->loadOwnerRelations($rows, $field);
-
-            return $rows->map($resolve);
+            return $this->resolve($query->get());
         }
 
         $page = $query->paginate($perPage);
-        $this->loadOwnerRelations($page->getCollection(), $field);
 
-        return $page->through($resolve);
+        return $page->setCollection($this->resolve($page->getCollection()));
     }
 
     /**
-     * Get loaded values, preferring variant values over inherited ones.
+     * Read the rows of the given attributes for entities of one type with one query, for each entity to take later.
      *
-     * @param  list<int|string>|null  $attributeIds
-     *
-     * @return Collection<int, Model>|null
+     * @param  list<Attributable>  $entities
+     * @param  list<int|string>  $attributeIds
+     * @param  bool  $translated  Whether any of the attributes keeps its values in translations.
      */
-    public function loaded(?array $attributeIds = null): ?Collection
+    public static function readAhead(array $entities, array $attributeIds, bool $translated): void
+    {
+        foreach (self::read($entities, $attributeIds, $translated) as $index => $rows) {
+            $values = $entities[$index]->eav()->stored();
+            $values->dropStale();
+            $values->keep($attributeIds, $rows);
+        }
+    }
+
+    /**
+     * Keep rows read for the given attributes until they are taken.
+     *
+     * @param  list<int|string>  $attributeIds
+     * @param  iterable<EntityAttribute>  $rows
+     */
+    private function keep(array $attributeIds, iterable $rows): void
+    {
+        $this->ahead = array_replace($this->ahead, array_fill_keys($attributeIds, []));
+
+        foreach ($rows as $row) {
+            $this->ahead[$row->attribute_id][] = $row;
+        }
+    }
+
+    /**
+     * Determine if any of the given attributes was never read ahead for the entity.
+     *
+     * @param  list<int|string>  $attributeIds
+     */
+    public function misses(array $attributeIds): bool
+    {
+        return array_diff_key(array_flip($attributeIds), $this->ahead) !== [];
+    }
+
+    /**
+     * Take rows read ahead, reading them first for every entity loaded together with this one.
+     *
+     * Each entity gets an attribute this way once: whoever asks again needs what is stored now. Unlike a loaded
+     * relation, which may hold the active locale only, the rows come with translations in every language.
+     *
+     * @param  Collection<int, Attribute>  $attributes
+     * @return Collection<int, EntityAttribute>
+     */
+    public function take(Collection $attributes): Collection
+    {
+        $attributeIds = $attributes->map(static fn (Attribute $attribute) => $attribute->getKey())->values()->all();
+        $translated = $attributes->contains(static fn (Attribute $attribute): bool => $attribute->localizable);
+
+        $this->dropStale();
+
+        // Rows read ahead for the entity go to the reader of its own manager.
+        if ($this->misses($attributeIds) && $this->entity->eav()->stored() === $this) {
+            FieldValues::autoload($this->entity, array_keys(array_diff_key(array_flip($attributeIds), $this->ahead)), $translated);
+        }
+
+        $absent = array_values(array_filter($attributeIds, fn (int|string $id): bool => ! isset($this->ahead[$id])));
+
+        if ($absent !== []) {
+            $this->keep($absent, self::read([$this->entity], $absent, $translated)[0]);
+        }
+
+        $rows = array_merge(...array_map(fn (int|string $id): array => $this->ahead[$id], $attributeIds));
+
+        $this->ahead = array_replace($this->ahead, array_fill_keys($attributeIds, null));
+
+        return new EloquentCollection($rows);
+    }
+
+    private function dropStale(): void
+    {
+        if ($this->aheadOf !== ValueWriter::$writes) {
+            $this->ahead = array_fill_keys(array_keys($this->ahead), null);
+            $this->aheadOf = ValueWriter::$writes;
+        }
+    }
+
+    /**
+     * Load a relation of the entity and every one loaded together with it, if autoloading is on.
+     */
+    public static function autoloads(Attributable $entity, string $relation): bool
+    {
+        return method_exists($entity, 'autoloadAttributeRelation') && $entity->autoloadAttributeRelation($relation);
+    }
+
+    /**
+     * Get the rows of the loaded `attribute_values` relation, or null when it is not loaded.
+     *
+     * @param  list<int|string>|null  $attributeIds  Rows of these attributes alone; every row when null.
+     * @return EloquentCollection<int, EntityAttribute>|null
+     */
+    private function loaded(?array $attributeIds = null): ?EloquentCollection
     {
         if (! $this->entity instanceof Model || ! $this->entity->relationLoaded('attribute_values')) {
             return null;
         }
 
-        $own = $this->entity->getRelation('attribute_values');
-
-        if ($attributeIds !== null) {
-            $own = $own->whereIn('attribute_id', $attributeIds);
-        }
+        $only = static fn (EloquentCollection $rows): EloquentCollection => $attributeIds === null ? $rows : $rows->whereIn('attribute_id', $attributeIds);
+        $own = $only($this->entity->getRelation('attribute_values'));
         $parent = $this->entity->attributeParent();
 
         if (! $parent instanceof Model) {
             return $own;
         }
 
-        if (! $parent->relationLoaded('attribute_values') && ! $this->autoloads($parent, 'attribute_values')) {
+        if (! $parent->relationLoaded('attribute_values') && ! self::autoloads($parent, 'attribute_values')) {
             return null;
         }
 
-        $inherited = $parent->getRelation('attribute_values');
-
-        return $this->inherit($own, $attributeIds === null ? $inherited : $inherited->whereIn('attribute_id', $attributeIds));
+        return self::inherit($own, $only($parent->getRelation('attribute_values')));
     }
 
     /**
-     * Take rows read ahead, reading them for every entity loaded together with this one first.
+     * Read stored rows of entities of one type with one query.
      *
-     * Each entity gets an attribute this way once: a field that asks again needs what is stored now.
-     *
-     * @param  list<int|string>  $attributeIds
-     * @param  bool  $translated  Whether any of the attributes keeps its values in translations.
-     * @return Collection<int, Model>|null
+     * @param  list<Attributable>  $entities
+     * @param  list<int|string>|null  $attributeIds  Every attribute when null.
+     * @param  bool  $translated  Whether to read translations in every language.
+     * @return list<EloquentCollection<int, EntityAttribute>> Rows of each entity, in the order of the entities.
      */
-    private function prefetched(array $attributeIds, bool $translated): ?Collection
+    private static function read(array $entities, ?array $attributeIds = null, bool $translated = false): array
     {
-        $this->dropStaleRows();
-        $unread = $this->unread($attributeIds);
+        $keys = $parents = [];
 
-        if ($unread !== []) {
-            FieldValues::$requested = $unread;
-            FieldValues::$translated = $translated;
-            $this->autoloads($this->entity, FieldValues::NAME);
+        foreach ($entities as $index => $entity) {
+            $parents[$index] = $entity->attributeParent()?->getKey();
+            $keys[$entity->getKey()] = true;
+            $parents[$index] !== null && $keys[$parents[$index]] = true;
         }
 
-        $rows = [];
+        $rows = Eav::$entityAttributeModel::query()
+            ->where('entity_type', $entities[0]->getEntityType())
+            ->whereIn('entity_id', array_keys($keys))
+            ->when($attributeIds !== null, static fn (Builder $query) => $query->whereIn('attribute_id', $attributeIds))
+            ->when($translated, static fn (Builder $query) => $query->with(['translations' => static fn ($translations) => $translations->withoutGlobalScope(ActiveLocaleScope::class)]))
+            ->orderBy('id')
+            ->get()
+            ->groupBy('entity_id');
 
-        foreach ($attributeIds as $id) {
-            if (! isset($this->prefetched[$id])) {
-                return null;
-            }
+        $none = new EloquentCollection;
 
-            array_push($rows, ...$this->prefetched[$id]);
-        }
+        return array_map(static function (Attributable $entity, int|string|null $parent) use ($rows, $none): EloquentCollection {
+            $own = $rows->get($entity->getKey(), $none);
 
-        $this->prefetched = array_replace($this->prefetched, array_fill_keys($attributeIds, null));
-
-        return new EloquentCollection($rows);
-    }
-
-    private function dropStaleRows(): void
-    {
-        if ($this->prefetchedAt !== ValueWriter::$writes) {
-            $this->prefetched = array_fill_keys(array_keys($this->prefetched), null);
-            $this->prefetchedAt = ValueWriter::$writes;
-        }
-    }
-
-    /**
-     * Let Laravel load a relation for the entity and every one loaded together with it, if autoloading is on.
-     */
-    private function autoloads(Attributable $entity, string $relation): bool
-    {
-        return method_exists($entity, 'autoloadAttributeRelation') && $entity->autoloadAttributeRelation($relation);
+            return $parent === null ? $own : self::inherit($own, $rows->get($parent, $none));
+        }, $entities, $parents);
     }
 
     /**
      * Combine the rows a variant holds itself with those it takes from its parent.
      *
-     * @param  Collection<int, Model>  $own
-     * @param  Collection<int, Model>  $inherited
-     * @return Collection<int, Model>
+     * @param  EloquentCollection<int, EntityAttribute>  $own
+     * @param  EloquentCollection<int, EntityAttribute>  $inherited
+     * @return EloquentCollection<int, EntityAttribute>
      */
-    private function inherit(Collection $own, Collection $inherited): Collection
+    private static function inherit(EloquentCollection $own, EloquentCollection $inherited): EloquentCollection
     {
-        $filled = $this->withAttributes($own)->filter(
-            static fn (Model $value): bool => $value->hasValue() && $value->attribute?->isHeldBy(HeldBy::Variant),
+        $filled = self::load($own, 'attribute')->filter(
+            static fn (EntityAttribute $row): bool => $row->attribute?->isHeldBy(HeldBy::Variant) && $row->hasValue(),
         );
-        $overridden = $filled->pluck('attribute_id')->all();
 
-        return $filled->concat($this->withAttributes($inherited)->filter(
-            static fn (Model $value): bool => (bool) $value->attribute?->inherit_from_parent
-                && ! in_array($value->attribute_id, $overridden, true),
+        $overridden = array_flip($filled->pluck('attribute_id')->all());
+
+        return $filled->concat(self::load($inherited, 'attribute')->filter(
+            static fn (EntityAttribute $row): bool => $row->attribute?->inherit_from_parent && ! isset($overridden[$row->attribute_id]),
         ));
     }
 
     /**
-     * Query of the rows the entity reads.
-     */
-    public function query(): Builder
-    {
-        return Eav::$entityAttributeModel::query()->forEntity($this->entity);
-    }
-
-    /**
-     * Load the attributes of the rows, with autoloading for the rows of every entity loaded together.
+     * Give each row its owning entity, its translations and the value its field reads.
      *
-     * @param  Collection<int, Model>  $rows
-     * @return Collection<int, Model>
+     * @param  EloquentCollection<int, EntityAttribute>  $rows
+     * @return EloquentCollection<int, EntityAttribute>
      */
-    private function withAttributes(Collection $rows): Collection
+    private function resolve(EloquentCollection $rows): EloquentCollection
     {
-        $missing = $rows->first(static fn (Model $row): bool => ! $row->relationLoaded('attribute'));
-
-        if ($missing?->hasRelationAutoloadCallback()) {
-            $missing->attribute;
-        }
-
-        return $rows->loadMissing('attribute');
-    }
-
-    /**
-     * Load the definition and translations of rows that miss them, in one pass for all.
-     */
-    private function loadMissingRowRelations(Collection $rows): void
-    {
-        $incomplete = $rows->filter(static fn (Model $row): bool => ! $row->relationLoaded('attribute')
-            || ! $row->relationLoaded('translations')
-            || ($row->getRelation('attribute') !== null && ! $row->getRelation('attribute')->relationLoaded('type')));
-
-        // Reading a relation loads it for the rows of every entity loaded together, loadMissing() for these rows alone.
-        foreach ($incomplete as $row) {
-            if ($row->hasRelationAutoloadCallback()) {
-                $row->attribute?->type;
-            }
-        }
-
-        if ($incomplete->isEmpty()) {
-            return;
-        }
-
-        $rows->loadMissing('attribute.type');
-
-        foreach ($incomplete as $row) {
-            if ($row->attribute?->localizable === false) {
-                $row->setRelation('translations', new EloquentCollection);
-            } elseif ($row->hasRelationAutoloadCallback()) {
-                $row->translations;
-            }
-        }
-
-        $rows->loadMissing('translations');
-    }
-
-    /**
-     * Set each row's owning entity and load the relations needed by its field.
-     *
-     * @param  Closure(Attribute): Field  $field
-     */
-    private function loadOwnerRelations(Collection $rows, Closure $field): void
-    {
+        /** @var array<int|string, Field> $fields */
+        $fields = [];
         $parent = $this->entity->attributeParent();
-        $parentKey = $parent !== null ? (string) $parent->getKey() : null;
-        $owners = [];
-        $relations = [];
 
         foreach ($rows as $row) {
-            $owner = $parentKey !== null && (string) $row->entity_id === $parentKey ? $parent : $this->entity;
-            $row->setRelation('entity', $owner);
-
-            if ($owner instanceof Model && $owner->hasRelationAutoloadCallback()) {
-                continue;
+            if (! $row->attribute->localizable && ! $row->relationLoaded('translations')) {
+                $row->setRelation('translations', new EloquentCollection);
             }
 
-            $owners[spl_object_id($owner)] = $owner;
-            $relations[spl_object_id($row->attribute)] ??= $field($row->attribute)->eagerLoads();
+            $row->setRelation('entity', $parent !== null && (string) $row->entity_id === (string) $parent->getKey() ? $parent : $this->entity);
+
+            $fields[$row->attribute_id] ??= $this->fields->make($row->attribute)->forEntity($this->entity);
         }
 
-        $relations = array_values(array_unique(array_merge(...array_values($relations))));
+        self::load($rows, 'translations');
+        $this->loadOwners($fields, $parent);
+
+        foreach ($rows as $row) {
+            $row->setAttribute('value', $fields[$row->attribute_id]->read($row));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Load a relation the rows miss, with autoloading for the rows of every entity loaded together.
+     *
+     * @param  EloquentCollection<int, EntityAttribute>  $rows
+     * @return EloquentCollection<int, EntityAttribute>
+     */
+    private static function load(EloquentCollection $rows, string $relation): EloquentCollection
+    {
+        $row = $rows->first(static fn (EntityAttribute $row): bool => ! $row->relationLoaded($relation));
+
+        if ($row === null) {
+            return $rows;
+        }
+
+        if ($row->hasRelationAutoloadCallback()) {
+            $row->{$relation};
+        }
+
+        return $rows->loadMissing($relation);
+    }
+
+    /**
+     * Load what the fields need of the entity and its parent, unless Laravel loads it when it is read.
+     *
+     * @param  array<int|string, Field>  $fields
+     */
+    private function loadOwners(array $fields, ?Attributable $parent): void
+    {
+        $relations = array_values(array_unique(array_merge(...array_map(static fn (Field $field): array => $field->eagerLoads(), array_values($fields)))));
 
         if ($relations !== []) {
-            (new EloquentCollection(array_values($owners)))->loadMissing($relations);
+            EloquentCollection::make([$this->entity, $parent])
+                ->filter(static fn (?Attributable $owner): bool => $owner instanceof Model && ! $owner->hasRelationAutoloadCallback())
+                ->loadMissing($relations);
         }
     }
 }

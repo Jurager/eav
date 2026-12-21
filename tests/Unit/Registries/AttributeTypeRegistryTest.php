@@ -7,6 +7,7 @@ namespace Jurager\Eav\Tests\Unit\Registries;
 use Illuminate\Support\Facades\DB;
 use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Registries\AttributeTypeRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\TestCase;
 
 class AttributeTypeRegistryTest extends TestCase
@@ -22,7 +23,7 @@ class AttributeTypeRegistryTest extends TestCase
         AttributeType::create(['code' => 'boolean']);
 
         $this->registry = app(AttributeTypeRegistry::class);
-        $this->registry->forget();
+        app(SchemaCache::class)->clear();
     }
 
     public function test_all_returns_collection_keyed_by_code(): void
@@ -62,16 +63,6 @@ class AttributeTypeRegistryTest extends TestCase
         $this->assertContains('number', $codes);
     }
 
-    public function test_has_returns_true_for_existing_code(): void
-    {
-        $this->assertTrue($this->registry->has('text'));
-    }
-
-    public function test_has_returns_false_for_missing_code(): void
-    {
-        $this->assertFalse($this->registry->has('nonexistent'));
-    }
-
     public function test_find_returns_attribute_type_model(): void
     {
         $type = $this->registry->find('text');
@@ -100,50 +91,7 @@ class AttributeTypeRegistryTest extends TestCase
         $this->assertNull($this->registry->get(9999));
     }
 
-    public function test_forget_clears_cache(): void
-    {
-        $this->registry->all();
-
-        $this->registry->forget();
-
-        AttributeType::create(['code' => 'date']);
-
-        $this->assertTrue($this->registry->has('date'));
-    }
-
-    public function test_forget_clears_id_index_too(): void
-    {
-        $id = $this->registry->find('text')->id;
-        $this->registry->get($id);
-
-        $this->registry->forget();
-
-        AttributeType::whereKey($id)->delete();
-
-        $this->assertNull($this->registry->get($id));
-    }
-
-    public function test_get_resolves_by_point_lookup_without_loading_the_whole_table(): void
-    {
-        $id = $this->registry->find('text')->id;
-        $this->registry->forget();
-
-        DB::enableQueryLog();
-
-        $type = $this->registry->get($id);
-
-        $this->assertSame('text', $type->code);
-
-        $rowQueries = array_values(array_filter(
-            DB::getQueryLog(),
-            fn ($q) => str_contains($q['query'], 'from "attribute_types"') && ! str_contains($q['query'], 'count(*)')
-        ));
-
-        $this->assertCount(1, $rowQueries);
-        $this->assertStringContainsString('"id" = ?', $rowQueries[0]['query']);
-    }
-
-    public function test_get_picks_up_an_edit_made_elsewhere_on_the_next_request_without_ever_loading_the_whole_table(): void
+    public function test_get_picks_up_an_edit_made_elsewhere_on_the_next_request(): void
     {
         $id = $this->registry->find('text')->id;
         $this->assertSame('text', $this->registry->get($id)->code);

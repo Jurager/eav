@@ -7,50 +7,29 @@ namespace Jurager\Eav\Registries;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Models\AttributeType;
-use Jurager\Eav\Registries\Concerns\CachesResolvedItems;
-use Jurager\Eav\Registries\Concerns\CopiesPerRequest;
-use Jurager\Eav\Registries\Concerns\FollowsSchemaVersion;
 
 class AttributeTypeRegistry
 {
-    use CachesResolvedItems;
-    use CopiesPerRequest;
-    use FollowsSchemaVersion;
-
-    /** @var Collection<string, AttributeType>|null */
-    private static ?Collection $types = null;
-
-    /** @var Collection<int, AttributeType>|null */
-    private static ?Collection $typesById = null;
+    public function __construct(private readonly SchemaCache $cache) {}
 
     /**
-     * Get all cached attribute types.
+     * Get all attribute types, keyed by code.
+     *
+     * @return Collection<string, AttributeType>
      */
     public function all(): Collection
     {
-        $this->dropStaleCaches();
-
-        if (self::$types === null) {
-            $this->load();
-        }
-
-        return self::$types;
+        return $this->cache->shared('types', static fn (): Collection => Eav::$attributeTypeModel::query()->get()->toBase()->map(SchemaCache::bare(...))->keyBy('code'));
     }
 
     /**
-     * Get all registered attribute type codes.
+     * Get the codes of all attribute types.
+     *
+     * @return list<string>
      */
     public function codes(): array
     {
-        return $this->all()->keys()->toArray();
-    }
-
-    /**
-     * Determine if the registry has the given type.
-     */
-    public function has(string $code): bool
-    {
-        return $this->find($code) !== null;
+        return $this->all()->keys()->all();
     }
 
     /**
@@ -58,80 +37,18 @@ class AttributeTypeRegistry
      */
     public function find(string $code): ?AttributeType
     {
-        $this->dropStaleCaches();
-
-        if (self::$types !== null && self::$types->has($code)) {
-            return self::$types->get($code);
-        }
-
-        return $this->resolved('code', $code, fn () => self::bare(Eav::$attributeTypeModel::query()->where('code', $code)->first()));
+        return $this->all()->get($code);
     }
 
     /**
-     * Get an attribute type by its ID.
+     * Get this request's copy of an attribute type.
      */
     public function get(int $id): ?AttributeType
     {
-        $this->dropStaleCaches();
+        return $this->cache->own("type:$id", function () use ($id): ?AttributeType {
+            $type = $this->cache->shared('types by id', fn (): Collection => $this->all()->keyBy('id'))->get($id);
 
-        if (self::$typesById !== null && self::$typesById->has($id)) {
-            return self::$typesById->get($id);
-        }
-
-        return $this->resolved('id', $id, fn () => self::bare(Eav::$attributeTypeModel::query()->find($id)));
-    }
-
-    /**
-     * Get a request-scoped copy of a type for the definitions of this request.
-     */
-    public function own(int $id): ?AttributeType
-    {
-        return $this->copies[$id] ??= ($type = $this->get($id)) === null ? null : clone $type;
-    }
-
-    /**
-     * Invalidate the cache across processes.
-     */
-    public function forget(): void
-    {
-        self::$types = null;
-        self::$typesById = null;
-        $this->forgetResolved();
-        $this->copies = [];
-        $this->schemaChanged();
-    }
-
-    /**
-     * Clear cached data in this process.
-     */
-    public static function flush(): void
-    {
-        self::$types = null;
-        self::$typesById = null;
-        static::forgetSchemaVersion();
-        static::flushResolved();
-    }
-
-    /**
-     * Clear cached data when the schema changes.
-     */
-    private function dropStaleCaches(): void
-    {
-        if ($this->schemaMoved()) {
-            self::$types = null;
-            self::$typesById = null;
-            $this->forgetResolved();
-            $this->copies = [];
-        }
-    }
-
-    /**
-     * Reload cached records.
-     */
-    private function load(): void
-    {
-        self::$types = Eav::$attributeTypeModel::query()->get()->map(self::bare(...))->keyBy('code');
-        self::$typesById = self::$types->values()->keyBy('id');
-        $this->forgetResolved();
+            return $type === null ? null : clone $type;
+        });
     }
 }

@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Schema;
 
 use Jurager\Eav\Models\Attribute;
-use Jurager\Eav\Registries\AttributeRegistry;
-use Jurager\Eav\Registries\SchemaRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Search\Index\Synchronizer;
 
 /**
@@ -15,8 +14,7 @@ use Jurager\Eav\Search\Index\Synchronizer;
 class SchemaSynchronizer
 {
     public function __construct(
-        private readonly SchemaRegistry $schemas,
-        private readonly AttributeRegistry $attributes,
+        private readonly SchemaCache $cache,
         private readonly Synchronizer $indexes,
     ) {
     }
@@ -31,7 +29,17 @@ class SchemaSynchronizer
     {
         $entityTypes ??= $this->entityTypes($attribute);
 
-        $this->forget($entityTypes);
+        $this->clear();
+        $this->index($attribute, $entityTypes, $indexed);
+    }
+
+    /**
+     * Refresh the search indexes an attribute is part of.
+     *
+     * @param  list<string>  $entityTypes
+     */
+    public function index(Attribute $attribute, array $entityTypes, ?bool $indexed = null): void
+    {
         $this->indexes->attribute($attribute, $entityTypes, $indexed);
     }
 
@@ -48,15 +56,10 @@ class SchemaSynchronizer
     }
 
     /**
-     * Forget the cached schemas and definitions of the given entity types.
-     *
-     * @param  list<string>  $entityTypes
+     * Have every process read the schema again, after a change that fired no model events.
      */
-    public function forget(array $entityTypes): void
+    public function clear(): void
     {
-        foreach (array_unique($entityTypes) as $entityType) {
-            $this->schemas->forget($entityType);
-            $this->attributes->forget($entityType);
-        }
+        $this->cache->clear();
     }
 }

@@ -6,7 +6,7 @@ namespace Jurager\Eav\Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Jurager\Eav\Attributes\Persistence\ValueWriter;
+use Jurager\Eav\Attributes\ValueWriter;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Events\EntityValuesChanged;
 use Jurager\Eav\Facades\Attributes;
@@ -114,10 +114,10 @@ class WriteSafetyTest extends FeatureTestCase
         Eav::$entityAttributeModel = ValuesOnOwnConnection::class;
 
         try {
-            $levels = app(ValueWriter::class)->transaction(static fn (): array => [
+            $levels = (fn (): array => $this->transaction(static fn (): array => [
                 DB::connection('values')->transactionLevel(),
                 DB::connection()->transactionLevel(),
-            ]);
+            ]))->call(app(ValueWriter::class));
         } finally {
             Eav::$entityAttributeModel = $model;
         }

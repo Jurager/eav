@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Jurager\Eav\Concerns;
 
 use Illuminate\Database\Eloquent\Collection;
+use Jurager\Eav\Attributes\EntityValues;
+use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Registries\LocaleRegistry;
-use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
 use Jurager\Eav\Search\Builder;
 use Jurager\Eav\Search\Index\Document;
 use Jurager\Eav\Search\Index\Index;
@@ -102,45 +103,25 @@ trait HasSearchableAttributes
     /**
      * Load everything the index document is built from, for the whole batch at once.
      *
-     * Loaded anew: relations already on the models may hold the active locale's translations only.
-     *
      * @param  Collection<int, static>  $models
      * @return Collection<int, static>
      */
     public function makeSearchableUsing(Collection $models): Collection
     {
-        $models->load($this->indexRelations());
-
-        app(Document::class)->prepared($models);
-
-        return $models;
-    }
-
-    /**
-     * Attribute values in every locale, plus the relations declared fields are read from.
-     *
-     * @return array<int|string, mixed>
-     */
-    private function indexRelations(): array
-    {
-        // The index holds every locale, whichever one the request runs in.
-        $everyLocale = static fn ($query) => $query->withoutGlobalScope(ActiveLocaleScope::class);
-
-        $relations = [
-            'attribute_values.attribute.enums.translations' => $everyLocale,
-            'attribute_values.translations' => $everyLocale,
-            ...app(IndexFactory::class)->for($this)->relations(),
-        ];
+        $index = app(IndexFactory::class)->for($this);
+        $relations = $index->relations();
 
         if (($parent = $this->attributeParentRelationName()) !== null) {
-            $relations["{$parent}.attribute_values.attribute.enums.translations"] = $everyLocale;
-            $relations["{$parent}.attribute_values.translations"] = $everyLocale;
-
-            if (($scope = $this->attributeScopeRelationName()) !== null) {
-                $relations[] = "{$parent}.{$scope}";
-            }
+            $scope = $this->attributeScopeRelationName();
+            $relations[] = $scope === null ? $parent : "{$parent}.{$scope}";
         }
 
-        return $relations;
+        $models->load($relations);
+
+        if ($this instanceof Attributable && $models->isNotEmpty() && $index->attributes->isNotEmpty()) {
+            EntityValues::readAhead($models->values()->all(), $index->attributes->keys()->all(), true);
+        }
+
+        return $models;
     }
 }

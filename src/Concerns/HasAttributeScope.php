@@ -10,14 +10,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
-use Jurager\Eav\Attributes\AttributeInheritanceResolver;
+use Jurager\Eav\Attributes\ScopeResolver;
 use Jurager\Eav\Contracts\Attributable;
 use Jurager\Eav\Contracts\ShouldUseNestedSet;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Models\Attribute;
-use Jurager\Eav\Registries\SchemaRegistry;
 use Jurager\Eav\Relations\ClosureRelation;
+use Jurager\Filterable\Conditions\TreeCondition;
 
 /**
  * Limit available attributes to an entity's related scope models.
@@ -99,11 +99,9 @@ trait HasAttributeScope
 
         $query = $model->newQuery()->whereKey($ids);
 
-        return $query->where(function (Builder $q) use ($rootIds): void {
-            foreach ($rootIds as $i => $rootId) {
-                $q->whereDescendantOrSelf($rootId, $i === 0 ? 'and' : 'or');
-            }
-        })->exists();
+        (new TreeCondition)->apply($query, $rootIds);
+
+        return $query->exists();
     }
 
     /**
@@ -134,40 +132,13 @@ trait HasAttributeScope
     /**
      * Get allowed attribute IDs; null allows all and an empty list allows none.
      *
-     * @param  list<int|string>|null  $among  Attributes to check; every allowed one when null.
      * @return list<int|string>|null
      */
-    public function attributeIdsInScope(?array $among = null): ?array
+    public function attributeIdsInScope(): ?array
     {
         $model = static::attributeScopeModel();
 
-        if ($model === null) {
-            return null;
-        }
-
-        if ($among !== null) {
-            return $this->attributeIdsInScopeAmong($model, $among);
-        }
-
-        $ids = $this->attributeScopeIds();
-
-        if ($ids === []) {
-            return [];
-        }
-
-        $resolved = app(SchemaRegistry::class)->resolveScopes(
-            $model,
-            $ids,
-            static fn (array $missing): array => app(AttributeInheritanceResolver::class)
-                ->attributeIds($model, $missing),
-            fn (): array => array_map(static fn (Model $entity) => $entity->getKey(), $this->autoloadedScopeEntities()),
-        );
-
-        if ($resolved === []) {
-            return [];
-        }
-
-        return array_values(array_unique(array_merge(...array_values($resolved))));
+        return $model === null ? null : app(ScopeResolver::class)->attributeIds($model, $this->attributeScopeEntities(), $this->siblingScopeEntities(...));
     }
 
     /**
@@ -281,10 +252,9 @@ trait HasAttributeScope
             return null;
         }
 
-        $resolver = app(AttributeInheritanceResolver::class);
-        $entityIds = $resolver->resolve($resolver->entities($model, $params), $model)->map->getKey();
+        $entityIds = app(ScopeResolver::class)->sources($model, $params);
 
-        if ($entityIds->isEmpty()) {
+        if ($entityIds === []) {
             return null;
         }
 
@@ -299,61 +269,11 @@ trait HasAttributeScope
     }
 
     /**
-     * Check the given attributes alone, without reading everything the scope allows.
-     *
-     * @param  class-string<Model>  $model
-     * @param  list<int|string>  $attributeIds
-     * @return list<int|string>
-     */
-    private function attributeIdsInScopeAmong(string $model, array $attributeIds): array
-    {
-        $entities = $this->attributeScopeEntities();
-
-        if ($entities->isEmpty()) {
-            return [];
-        }
-
-        $schemas = app(SchemaRegistry::class);
-        $resolver = app(AttributeInheritanceResolver::class);
-        $ids = $entities->map->getKey()->all();
-        $loaded = fn (): array => [...$entities->all(), ...$this->autoloadedScopeEntities()];
-        $loadedIds = static fn (): array => array_map(static fn (Model $entity) => $entity->getKey(), $loaded());
-
-        sort($attributeIds);
-
-        $assignedTo = static fn (array $ids, Closure $alongside): array => array_merge(...array_values($schemas->resolveScopes(
-            "{$model}:assigned:".implode(',', $attributeIds),
-            $ids,
-            static fn (array $missing): array => $resolver->assignedIds($model, $missing, $attributeIds),
-            $alongside,
-        )));
-
-        $lineages = static fn (): array => $schemas->resolvedScopes("{$model}:lineage");
-
-        // Ancestors take a query: until they are known, look whether the entity's own scopes have it all.
-        if (array_diff_key(array_flip($ids), $lineages()) !== [] && array_diff($attributeIds, $assignedTo($ids, $loadedIds)) === []) {
-            return $attributeIds;
-        }
-
-        $sources = $schemas->resolveScopes(
-            "{$model}:lineage",
-            $ids,
-            static fn (array $missing): array => $resolver->resolveEach($resolver->entities($model, $missing, $loaded()), $model),
-            $loadedIds,
-        );
-
-        return array_values(array_unique($assignedTo(
-            array_merge($ids, ...array_values($sources)),
-            static fn (): array => array_merge(...array_values($lineages())),
-        )));
-    }
-
-    /**
-     * Collect scope entities from loaded sibling models.
+     * Collect the scope entities of the models loaded together with this one.
      *
      * @return list<Model>
      */
-    private function autoloadedScopeEntities(): array
+    private function siblingScopeEntities(): array
     {
         $relation = $this->attributeScopeRelationName();
         $context = $this->relationAutoloadContext;

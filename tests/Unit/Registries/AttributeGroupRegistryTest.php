@@ -7,6 +7,7 @@ namespace Jurager\Eav\Tests\Unit\Registries;
 use Illuminate\Support\Facades\DB;
 use Jurager\Eav\Models\AttributeGroup;
 use Jurager\Eav\Registries\AttributeGroupRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\TestCase;
 
 class AttributeGroupRegistryTest extends TestCase
@@ -25,7 +26,7 @@ class AttributeGroupRegistryTest extends TestCase
         $this->dimensions = AttributeGroup::create(['code' => 'dimensions', 'sort' => 1]);
 
         $this->registry = app(AttributeGroupRegistry::class);
-        $this->registry->forget();
+        app(SchemaCache::class)->clear();
     }
 
     public function test_all_returns_collection_keyed_by_id(): void
@@ -56,16 +57,6 @@ class AttributeGroupRegistryTest extends TestCase
         $this->assertCount(3, $second);
     }
 
-    public function test_has_returns_true_for_existing_id(): void
-    {
-        $this->assertTrue($this->registry->has($this->general->id));
-    }
-
-    public function test_has_returns_false_for_missing_id(): void
-    {
-        $this->assertFalse($this->registry->has(9999));
-    }
-
     public function test_get_returns_attribute_group_model(): void
     {
         $group = $this->registry->get($this->dimensions->id);
@@ -79,35 +70,7 @@ class AttributeGroupRegistryTest extends TestCase
         $this->assertNull($this->registry->get(9999));
     }
 
-    public function test_forget_clears_cache(): void
-    {
-        $this->registry->all();
-
-        $this->registry->forget();
-
-        AttributeGroup::create(['code' => 'seo', 'sort' => 2]);
-
-        $this->assertCount(3, $this->registry->all());
-    }
-
-    public function test_get_resolves_by_point_lookup_without_loading_the_whole_table(): void
-    {
-        DB::enableQueryLog();
-
-        $group = $this->registry->get($this->dimensions->id);
-
-        $this->assertSame('dimensions', $group->code);
-
-        $rowQueries = array_values(array_filter(
-            DB::getQueryLog(),
-            fn ($q) => str_contains($q['query'], 'from "attribute_groups"') && ! str_contains($q['query'], 'count(*)')
-        ));
-
-        $this->assertCount(1, $rowQueries);
-        $this->assertStringContainsString('"id" = ?', $rowQueries[0]['query']);
-    }
-
-    public function test_get_picks_up_an_edit_made_elsewhere_on_the_next_request_without_ever_loading_the_whole_table(): void
+    public function test_get_picks_up_an_edit_made_elsewhere_on_the_next_request(): void
     {
         $this->assertSame('dimensions', $this->registry->get($this->dimensions->id)->code);
 
@@ -121,5 +84,4 @@ class AttributeGroupRegistryTest extends TestCase
 
         $this->assertSame('renamed', $registry->get($this->dimensions->id)->code);
     }
-
 }

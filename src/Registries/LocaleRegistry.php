@@ -8,40 +8,44 @@ use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Exceptions\InvalidConfigurationException;
 use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
-use Jurager\Eav\Registries\Concerns\CachesResolvedItems;
-use Jurager\Eav\Registries\Concerns\FollowsSchemaVersion;
 
 class LocaleRegistry
 {
-    use CachesResolvedItems;
-    use FollowsSchemaVersion;
-
-    /** @var Collection<int, string>|null id → code */
-    private static ?Collection $locales = null;
-
-    /** @var array<string>|null Active locales for the current request. */
+    /** @var list<string>|null Locales the current request is narrowed to. */
     private ?array $active = null;
 
+    public function __construct(private readonly SchemaCache $cache) {}
+
     /**
-     * Get all cached locales.
+     * Get the codes of all locales, keyed by ID.
+     *
+     * @return Collection<int, string>
      */
     public function all(): Collection
     {
-        $this->dropStaleCaches();
-
-        if (self::$locales === null) {
-            $this->load();
-        }
-
-        return self::$locales;
+        return $this->cache->shared('locales', static fn (): Collection => Eav::$localeModel::query()
+            ->withoutGlobalScope(ActiveLocaleScope::class)
+            ->pluck('code', 'id'));
     }
 
     /**
-     * Get all locale IDs.
+     * Get the IDs of all locales.
+     *
+     * @return list<int>
      */
     public function ids(): array
     {
-        return $this->all()->keys()->toArray();
+        return $this->all()->keys()->all();
+    }
+
+    /**
+     * Get the codes of all locales.
+     *
+     * @return list<string>
+     */
+    public function codes(): array
+    {
+        return $this->all()->values()->all();
     }
 
     /**
@@ -49,7 +53,7 @@ class LocaleRegistry
      */
     public function has(int $id): bool
     {
-        return $this->code($id) !== null;
+        return $this->all()->has($id);
     }
 
     /**
@@ -57,16 +61,7 @@ class LocaleRegistry
      */
     public function code(int $id): ?string
     {
-        $this->dropStaleCaches();
-
-        if (self::$locales !== null && self::$locales->has($id)) {
-            return self::$locales->get($id);
-        }
-
-        return $this->resolved('id', $id, fn () => Eav::$localeModel::query()
-            ->withoutGlobalScope(ActiveLocaleScope::class)
-            ->where('id', $id)
-            ->value('code'));
+        return $this->all()->get($id);
     }
 
     /**
@@ -74,24 +69,13 @@ class LocaleRegistry
      */
     public function find(string $code): ?int
     {
-        $this->dropStaleCaches();
+        $id = $this->all()->search($code);
 
-        if (self::$locales !== null) {
-            $id = self::$locales->search($code);
-
-            if ($id !== false) {
-                return $id;
-            }
-        }
-
-        return $this->resolved('code', $code, fn () => Eav::$localeModel::query()
-            ->withoutGlobalScope(ActiveLocaleScope::class)
-            ->where('code', $code)
-            ->value('id'));
+        return $id === false ? null : $id;
     }
 
     /**
-     * Resolve a locale ID by code or return the default.
+     * Find a locale ID by its code, falling back to the application locale.
      */
     public function resolve(?string $code = null): int
     {
@@ -99,29 +83,17 @@ class LocaleRegistry
     }
 
     /**
-     * Get the first active locale, falling back to the application locale or default.
+     * Get the ID of the first known active locale, falling back to the current and the configured application locale.
      */
     public function current(): int
     {
         foreach ($this->active ?? [] as $code) {
-            $id = $this->find($code);
-
-            if ($id !== null) {
+            if (($id = $this->find($code)) !== null) {
                 return $id;
             }
         }
 
-        return $this->find(app()->getLocale()) ?? $this->default();
-    }
-
-    /**
-     * Codes of every locale.
-     *
-     * @return list<string>
-     */
-    public function codes(): array
-    {
-        return array_values($this->all()->all());
+        return $this->resolve(app()->getLocale());
     }
 
     /**
@@ -135,7 +107,17 @@ class LocaleRegistry
     }
 
     /**
-     * Set the active locales for translations and attribute values.
+     * Get the ID labels are sorted by: the first active locale, or null for any.
+     */
+    public function preferred(): ?int
+    {
+        return empty($this->active) ? null : $this->find($this->active[0]);
+    }
+
+    /**
+     * Narrow translations and attribute values to the given locales.
+     *
+     * @param  list<string>  $codes
      */
     public function set(array $codes): void
     {
@@ -143,52 +125,12 @@ class LocaleRegistry
     }
 
     /**
-     * Get the active locales.
+     * Get the locales the request is narrowed to.
+     *
+     * @return list<string>|null
      */
     public function get(): ?array
     {
         return $this->active;
-    }
-
-    /**
-     * Drop the cached locales, in every process. The locales the request is narrowed to stay.
-     */
-    public function forget(): void
-    {
-        self::$locales = null;
-        $this->forgetResolved();
-        $this->schemaChanged();
-    }
-
-    /**
-     * Clear cached data in this process.
-     */
-    public static function flush(): void
-    {
-        self::$locales = null;
-        static::forgetSchemaVersion();
-        static::flushResolved();
-    }
-
-    /**
-     * Clear cached data when the schema changes.
-     */
-    private function dropStaleCaches(): void
-    {
-        if ($this->schemaMoved()) {
-            self::$locales = null;
-            $this->forgetResolved();
-        }
-    }
-
-    /**
-     * Reload cached records.
-     */
-    private function load(): void
-    {
-        self::$locales = Eav::$localeModel::query()
-            ->withoutGlobalScope(ActiveLocaleScope::class)
-            ->pluck('code', 'id');
-        $this->forgetResolved();
     }
 }

@@ -207,7 +207,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
     {
         $type = $this->createAttributeType('text');
 
-        $attr = $this->attributes->findOrCreate(['product'], 'new_attr', [
+        $attr = $this->attributes->findOrCreate([
             'entity_types' => ['product'],
             'attribute_type_id' => $type->id,
             'code' => 'new_attr',
@@ -222,7 +222,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
         $type = $this->createAttributeType('text');
         $existing = $this->createAttribute($type, ['code' => 'existing', 'required' => false]);
 
-        $this->attributes->findOrCreate(['product'], 'existing', [
+        $this->attributes->findOrCreate([
             'entity_types' => ['product'],
             'attribute_type_id' => $type->id,
             'code' => 'existing',
@@ -376,7 +376,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
         $type = $this->createAttributeType('select');
         $attr = $this->createAttribute($type, ['code' => 'color']);
 
-        $enum = $this->enums->create($attr, ['code' => 'red']);
+        $enum = $this->enums->create(['attribute_id' => $attr->id, 'code' => 'red']);
 
         $this->assertInstanceOf(AttributeEnum::class, $enum);
         $this->assertDatabaseHas('attribute_enums', ['code' => 'red', 'attribute_id' => $attr->id]);
@@ -387,7 +387,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
         $type = $this->createAttributeType('select');
         $attr = $this->createAttribute($type, ['code' => 'size']);
 
-        $this->enums->create($attr, ['code' => 'small']);
+        $this->enums->create(['attribute_id' => $attr->id, 'code' => 'small']);
 
         Event::assertDispatched(AttributeEnumCreated::class);
     }
@@ -396,7 +396,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
     {
         $type = $this->createAttributeType('select');
         $attr = $this->createAttribute($type, ['code' => 'status']);
-        $enum = $this->enums->create($attr, ['code' => 'old_val']);
+        $enum = $this->enums->create(['attribute_id' => $attr->id, 'code' => 'old_val']);
 
         $this->enums->update($enum, ['code' => 'new_val']);
 
@@ -408,7 +408,7 @@ class SchemaRepositoriesTest extends FeatureTestCase
     {
         $type = $this->createAttributeType('select');
         $attr = $this->createAttribute($type, ['code' => 'type']);
-        $enum = $this->enums->create($attr, ['code' => 'opt1']);
+        $enum = $this->enums->create(['attribute_id' => $attr->id, 'code' => 'opt1']);
 
         $this->enums->delete($enum);
 

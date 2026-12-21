@@ -121,23 +121,11 @@ class Attribute extends Model
      */
     protected static function hydrateFromRegistries(Attribute $attribute): void
     {
-        if (! $attribute->relationLoaded('type')) {
-            $attribute->setRelation('type', $attribute->getAttribute('attribute_type_id') !== null
-                ? app(AttributeTypeRegistry::class)->own($attribute->getAttribute('attribute_type_id'))
-                : null);
-        }
+        $typeId = $attribute->getAttribute('attribute_type_id');
+        $groupId = $attribute->getAttribute('attribute_group_id');
 
-        if (! $attribute->relationLoaded('group')) {
-            $attribute->setRelation('group', static::hydrateGroup($attribute->getAttribute('attribute_group_id')));
-        }
-    }
-
-    /**
-     * Resolve the group relation, shared for however this attribute id was fetched.
-     */
-    private static function hydrateGroup(?int $groupId): ?AttributeGroup
-    {
-        return $groupId !== null ? app(AttributeGroupRegistry::class)->own($groupId) : null;
+        $attribute->setRelation('type', $typeId === null ? null : app(AttributeTypeRegistry::class)->get($typeId));
+        $attribute->setRelation('group', $groupId === null ? null : app(AttributeGroupRegistry::class)->get($groupId));
     }
 
     protected function casts(): array

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\EntityAttribute;
 use Jurager\Eav\Registries\AttributeRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
@@ -37,7 +38,7 @@ class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
             EntityAttribute::create(['entity_id' => $product->id, 'entity_type' => 'product', 'attribute_id' => $attribute->id, 'value_text' => (string) $i]);
         }
 
-        app(AttributeRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
         DB::enableQueryLog();
 
         $values = EntityAttribute::query()->with('attribute')->get();
@@ -52,7 +53,7 @@ class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
     public function test_definitions_read_by_eager_loading_are_not_read_again(): void
     {
         $this->storeValue($this->createAttribute($this->createAttributeType('text'), ['code' => 'name']));
-        app(AttributeRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
         EntityAttribute::query()->with('attribute')->get();
 
         DB::enableQueryLog();
@@ -169,41 +170,6 @@ class EntityAttributeReferenceDataRegistryTest extends FeatureTestCase
         app(AttributeRegistry::class)->all('category');
 
         $this->assertCount(2, array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'from "attributes"')));
-    }
-
-    public function test_attribute_relation_resolves_by_point_lookup_without_loading_the_whole_entity_type(): void
-    {
-        $type = $this->createAttributeType('text');
-        $touched = $this->createAttribute($type, ['code' => 'name']);
-
-        // A wide schema for this entity type — sized so a whole-table dump would be obviously
-        // wrong for what this request actually needs (one attribute, on one stored value).
-        foreach (range(1, 20) as $i) {
-            $this->createAttribute($type, ['code' => "unused_{$i}"]);
-        }
-
-        $product = $this->createProduct();
-
-        $value = EntityAttribute::create([
-            'entity_id' => $product->id,
-            'entity_type' => 'product',
-            'attribute_id' => $touched->id,
-            'value_text' => 'Widget',
-        ]);
-
-        DB::enableQueryLog();
-
-        $fetched = EntityAttribute::query()->find($value->id);
-
-        $this->assertSame('name', $fetched->attribute->code);
-
-        $attributeQueries = array_values(array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'from "attributes"') && ! str_contains($q['query'], 'count(*)')));
-
-        // The rows query must be a point lookup by id — not a scan of the whole entity type
-        // (which, with 21 rows here and thousands in a real catalog, is exactly the cost this
-        // path exists to avoid).
-        $this->assertCount(1, $attributeQueries);
-        $this->assertStringContainsString('"id" = ?', $attributeQueries[0]['query']);
     }
 
     public function test_updating_attribute_invalidates_the_registry(): void

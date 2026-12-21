@@ -7,7 +7,7 @@ namespace Jurager\Eav\Console;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Jurager\Eav\Registries\SchemaVersion;
+use Jurager\Eav\Registries\SchemaCache;
 
 /**
  * Invalidate the cached schema across processes.
@@ -16,9 +16,9 @@ use Jurager\Eav\Registries\SchemaVersion;
 #[Description('Drop the attribute schema every process holds in memory.')]
 class ClearCommand extends Command
 {
-    public function handle(SchemaVersion $version): void
+    public function handle(SchemaCache $cache): void
     {
-        $version->bump();
+        $cache->clear();
 
         $this->components->info('Attribute schema cleared — every process reads it again.');
     }

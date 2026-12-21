@@ -7,15 +7,15 @@ namespace Jurager\Eav\Tests\Feature;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
-use Jurager\Eav\Attributes\AttributeInheritanceResolver;
+use Jurager\Eav\Attributes\ScopeResolver;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Http\Middleware\SetLocaleContext;
 use Jurager\Eav\Registries\AttributeTypeRegistry;
 use Jurager\Eav\Registries\EnumRegistry;
-use Jurager\Eav\Registries\SchemaRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Schema\SchemaManager;
 use Jurager\Eav\Tests\TestCase;
-use Jurager\Eav\Translation\TranslationRepository;
+use Jurager\Eav\Translation\Translator;
 
 class EavServiceProviderTest extends TestCase
 {
@@ -39,10 +39,10 @@ class EavServiceProviderTest extends TestCase
         $this->assertSame($a, $b);
     }
 
-    public function test_schema_registry_is_singleton(): void
+    public function test_schema_cache_is_singleton(): void
     {
-        $a = app(SchemaRegistry::class);
-        $b = app(SchemaRegistry::class);
+        $a = app(SchemaCache::class);
+        $b = app(SchemaCache::class);
 
         $this->assertSame($a, $b);
     }
@@ -55,18 +55,18 @@ class EavServiceProviderTest extends TestCase
         $this->assertSame($a, $b);
     }
 
-    public function test_attribute_inheritance_resolver_is_singleton(): void
+    public function test_scope_resolver_is_singleton(): void
     {
-        $a = app(AttributeInheritanceResolver::class);
-        $b = app(AttributeInheritanceResolver::class);
+        $a = app(ScopeResolver::class);
+        $b = app(ScopeResolver::class);
 
         $this->assertSame($a, $b);
     }
 
-    public function test_translation_manager_is_singleton(): void
+    public function test_translator_is_singleton(): void
     {
-        $a = app(TranslationRepository::class);
-        $b = app(TranslationRepository::class);
+        $a = app(Translator::class);
+        $b = app(Translator::class);
 
         $this->assertSame($a, $b);
     }

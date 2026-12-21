@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Translation;
 
 use Illuminate\Support\Fluent;
+use Jurager\Eav\Eav;
 use Jurager\Eav\Exceptions\FluentBuilderException;
 use Jurager\Eav\Models\Locale;
 
@@ -15,10 +16,8 @@ use Jurager\Eav\Models\Locale;
  */
 class LocaleBuilder extends Fluent
 {
-    public function __construct(
-        private readonly LocaleRepository $locales,
-        private readonly Locale|string $subject,
-    ) {
+    public function __construct(private readonly Locale|string $subject)
+    {
         parent::__construct();
     }
 
@@ -31,7 +30,7 @@ class LocaleBuilder extends Fluent
             throw FluentBuilderException::cannotCreateFromExisting();
         }
 
-        return $this->locales->create(['code' => $this->subject, ...$this->toArray()]);
+        return Eav::$localeModel::query()->create(['code' => $this->subject, ...$this->toArray()]);
     }
 
     /**
@@ -39,7 +38,10 @@ class LocaleBuilder extends Fluent
      */
     public function update(): Locale
     {
-        return $this->locales->update($this->existing(), $this->toArray());
+        $locale = $this->existing();
+        $locale->update($this->toArray());
+
+        return $locale;
     }
 
     /**
@@ -47,11 +49,11 @@ class LocaleBuilder extends Fluent
      */
     public function delete(): void
     {
-        $this->locales->delete($this->existing());
+        $this->existing()->delete();
     }
 
     /**
-     * Resolve the builder's subject as an existing locale, or fail.
+     * Get the locale the builder was constructed with, or fail.
      */
     private function existing(): Locale
     {

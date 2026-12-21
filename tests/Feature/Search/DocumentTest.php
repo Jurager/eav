@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Jurager\Eav\Tests\Feature\Search;
 
 use Illuminate\Support\Facades\Queue;
-use Jurager\Eav\Registries\EnumRegistry;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Fixtures\SearchableProduct;
 use Laravel\Scout\Jobs\MakeSearchable;
 
@@ -87,7 +87,7 @@ class DocumentTest extends SearchTestCase
         $product->eav()->set('title', 'Shoes', $this->en->id)->set('title', 'Кеды', $this->ru->id)->set('color', $red->id)->save();
 
         app(LocaleRegistry::class)->set(['ru']);
-        app(EnumRegistry::class)->forget($color->id);
+        app(SchemaCache::class)->clear();
 
         // As Scout indexes it, with values already loaded in the active locale only.
         $loaded = SearchableProduct::query()->with('attribute_values.translations')->whereKey($product->id)->get();

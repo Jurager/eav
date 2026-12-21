@@ -4,168 +4,78 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Schema\Repositories;
 
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Jurager\Eav\Eav;
 use Jurager\Eav\Events\AttributeEnumCreated;
 use Jurager\Eav\Events\AttributeEnumDeleted;
 use Jurager\Eav\Events\AttributeEnumUpdated;
-use Jurager\Eav\Models\Attribute;
 use Jurager\Eav\Models\AttributeEnum;
 
+/** @extends Repository<AttributeEnum> */
 class EnumRepository extends Repository
 {
-    /**
-     * Find an enum by ID.
-     */
-    public function find(int $id): AttributeEnum
-    {
-        /** @var AttributeEnum */
-        return $this->query()->findOrFail($id);
-    }
+    protected const string CREATED = AttributeEnumCreated::class;
+
+    protected const string UPDATED = AttributeEnumUpdated::class;
+
+    protected const string DELETED = AttributeEnumDeleted::class;
 
     /**
-     * Create a new enum for the given attribute.
-     */
-    public function create(Attribute $attribute, array $data): AttributeEnum
-    {
-        $translations = $this->extractTranslations($data);
-
-        /** @var AttributeEnum $enum */
-        $enum = $this->createRecord(fn () => $attribute->enums()->create($data), $translations);
-
-        $this->events->dispatch(new AttributeEnumCreated($enum));
-
-        return $enum;
-    }
-
-    /**
-     * Update an existing enum.
-     */
-    public function update(AttributeEnum $enum, array $data): AttributeEnum
-    {
-        $translations = $this->extractTranslations($data);
-
-        /** @var AttributeEnum $enum */
-        $enum = $this->updateRecord($enum, $data, $translations);
-
-        $this->events->dispatch(new AttributeEnumUpdated($enum->fresh()));
-
-        return $enum;
-    }
-
-    /**
-     * Delete an enum.
-     */
-    public function delete(AttributeEnum $enum): void
-    {
-        $this->events->dispatch(new AttributeEnumDeleted($this->deleteRecord($enum)));
-    }
-
-    /**
-     * Upsert enum options by attribute and code.
+     * Create the options an attribute does not have by code, and update the sort of the rest.
+     *
+     * @return Collection<string, AttributeEnum> Keyed by "attribute_id:code".
      */
     public function batch(array $optionsData, bool $fireEvents = true): Collection
     {
-        if (empty($optionsData)) {
+        if ($optionsData === []) {
             return collect();
         }
 
         $now = now();
-        [$rows, $translationMap] = $this->buildBatchRows($optionsData, $now);
-        $attributeIds = array_values(array_unique(array_column($rows, 'attribute_id')));
+        $key = static fn (array|AttributeEnum $option): string => "{$option['attribute_id']}:{$option['code']}";
+        $options = collect($optionsData)->keyBy($key);
+        $stored = $this->query()->whereIn('attribute_id', $options->pluck('attribute_id')->unique()->values());
 
-        // Read before the upsert so created/updated can still be told apart afterwards.
-        $existingKeys = $fireEvents ? $this->existingBatchKeys($attributeIds) : [];
+        // Read before the upsert to tell created options from updated ones afterwards.
+        $existing = $fireEvents ? (clone $stored)->get(['attribute_id', 'code'])->toBase()->keyBy($key) : null;
 
-        $saved = $this->transaction(function () use ($rows, $attributeIds, $translationMap, $now): Collection {
-            foreach (array_chunk($rows, 1000) as $chunk) {
-                $this->query()->upsert($chunk, ['attribute_id', 'code'], ['sort', 'updated_at']);
+        $saved = $this->transaction(function () use ($options, $stored, $key, $now): Collection {
+            foreach ($options->chunk(1000) as $chunk) {
+                $this->query()->upsert($chunk->map(static fn (array $option): array => [
+                    'attribute_id' => $option['attribute_id'],
+                    'code' => $option['code'],
+                    'sort' => $option['sort'] ?? 0,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->values()->all(), ['attribute_id', 'code'], ['sort', 'updated_at']);
             }
 
-            $saved = $this->resolveBatch($attributeIds, $translationMap);
+            $saved = $stored->get()->toBase()->keyBy($key)->intersectByKeys($options);
 
-            $this->saveBatchTranslations($saved, $translationMap, $now);
+            // Clears the cached schema, too: an upsert fires no model events.
+            $this->translations->batch($saved->map(static fn (AttributeEnum $enum, string $key): array => [$enum, $options[$key]['translations'] ?? []]), $now);
 
             return $saved;
         });
 
         if ($fireEvents) {
-            $this->fireBatchEvents($saved, $existingKeys);
+            $saved->each(fn (AttributeEnum $enum, string $key) => $this->events->dispatch(
+                $existing->has($key) ? new AttributeEnumUpdated($enum) : new AttributeEnumCreated($enum)
+            ));
         }
 
         return $saved;
     }
 
-    /**
-     * Get the model class.
-     */
-    protected function modelClass(): string
+    protected function query(): Builder
     {
-        return Eav::$attributeEnumModel;
+        return Eav::$attributeEnumModel::query();
     }
 
-    /**
-     * Transform raw payloads into upsert row arrays and extract translation data.
-     */
-    private function buildBatchRows(array $optionsData, Carbon $now): array
+    protected function siblings(Model $model): Builder
     {
-        $translationMap = [];
-        $rows = [];
-
-        foreach ($optionsData as $data) {
-            $key = $data['attribute_id'].':'.$data['code'];
-            $translationMap[$key] = $data['translations'] ?? [];
-
-            $rows[] = [
-                'attribute_id' => $data['attribute_id'],
-                'code' => $data['code'],
-                'sort' => $data['sort'] ?? 0,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
-        }
-
-        return [$rows, $translationMap];
-    }
-
-    /**
-     * Keys of options that already existed before the upsert, for created/updated events.
-     */
-    private function existingBatchKeys(array $attributeIds): array
-    {
-        return $this->query()
-            ->whereIn('attribute_id', $attributeIds)
-            ->get(['attribute_id', 'code'])
-            ->map(fn (AttributeEnum $enum) => "{$enum->attribute_id}:{$enum->code}")
-            ->flip()
-            ->all();
-    }
-
-    /**
-     * Re-fetch every touched option, keyed the same way as $translationMap.
-     */
-    private function resolveBatch(array $attributeIds, array $translationMap): Collection
-    {
-        return $this->query()
-            ->whereIn('attribute_id', $attributeIds)
-            ->get()
-            ->keyBy(fn (AttributeEnum $enum) => "{$enum->attribute_id}:{$enum->code}")
-            // Eloquent\Collection::only() filters by primary key, not by array key — drop
-            // down to a base collection so `only()` filters by the "attribute_id:code" keys above.
-            ->toBase()
-            ->only(array_keys($translationMap));
-    }
-
-    /**
-     * Dispatch a created or updated event per option, based on pre-upsert existence.
-     */
-    private function fireBatchEvents(Collection $saved, array $existingKeys): void
-    {
-        $saved->each(function (AttributeEnum $enum, string $key) use ($existingKeys): void {
-            isset($existingKeys[$key])
-                ? $this->events->dispatch(new AttributeEnumUpdated($enum))
-                : $this->events->dispatch(new AttributeEnumCreated($enum));
-        });
+        return $this->query()->where('attribute_id', $model->getAttribute('attribute_id'));
     }
 }

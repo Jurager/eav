@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Jurager\Eav\Eav;
+use Jurager\Eav\Events\AttributeTypeCreated;
+use Jurager\Eav\Events\AttributeTypeDeleted;
+use Jurager\Eav\Events\AttributeTypeUpdated;
 
 /**
  * @property int $id
@@ -25,6 +28,12 @@ use Jurager\Eav\Eav;
  */
 class AttributeType extends Model
 {
+    protected $dispatchesEvents = [
+        'created' => AttributeTypeCreated::class,
+        'updated' => AttributeTypeUpdated::class,
+        'deleted' => AttributeTypeDeleted::class,
+    ];
+
     protected $fillable = ['code', 'localizable', 'multiple', 'unique', 'filterable', 'searchable', 'sortable'];
 
     /**

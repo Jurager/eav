@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Jurager\Eav\Exceptions\UnknownAttributeException;
 use Jurager\Eav\Models\Attribute;
-use Jurager\Eav\Registries\SchemaRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Feature\FeatureTestCase;
 use Jurager\Eav\Tests\Fixtures\ScopedCategory;
 use Jurager\Eav\Tests\Fixtures\ScopedProduct;
@@ -111,7 +111,7 @@ class ScopeInvalidationTest extends FeatureTestCase
 
         $this->assertSame(['old_code'], $read());
 
-        app(SchemaRegistry::class)->forget('product');
+        app(SchemaCache::class)->clear();
 
         $this->assertSame(['old_code', 'new_code'], $read());
         $this->assertArrayHasKey('new_code', $this->product->validate([['code' => 'new_code', 'values' => 'New']]));

@@ -36,6 +36,9 @@ use Jurager\Eav\Schema\SchemaManager;
  */
 class Schema extends Facade
 {
+    /** The service lasts for one request. */
+    protected static $cached = false;
+
     protected static function getFacadeAccessor(): string
     {
         return SchemaManager::class;

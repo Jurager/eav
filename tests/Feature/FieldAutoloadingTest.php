@@ -13,6 +13,7 @@ use Jurager\Eav\Models\AttributeType;
 use Jurager\Eav\Models\EntityAttribute;
 use Jurager\Eav\Registries\AttributeRegistry;
 use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Tests\Fixtures\Product;
 
 /** With Laravel's relationship autoloading, a field reads its values for every entity loaded together. */
@@ -42,6 +43,17 @@ class FieldAutoloadingTest extends FeatureTestCase
         $this->assertCount(1, $queries);
     }
 
+    public function test_entities_gathered_by_laravel_with_other_keys_are_read_together(): void
+    {
+        $this->products(['red', 'green', 'blue']);
+        // Laravel hands over the models of a nested relation keyed as it gathered them.
+        $gathered = Product::query()->orderBy('id')->get()->keyBy(static fn (Product $product): int => $product->id * 2 + 1)->withRelationshipAutoloading();
+
+        $queries = $this->valueQueries(fn () => $this->assertSame(['red', 'green', 'blue'], $gathered->map->color->values()->all()));
+
+        $this->assertCount(1, $queries);
+    }
+
     public function test_only_the_attribute_a_field_needs_is_read(): void
     {
         $products = $this->products(['red', 'green']);
@@ -49,8 +61,8 @@ class FieldAutoloadingTest extends FeatureTestCase
 
         [$query] = $this->valueQueries(fn () => $products->first()->color);
 
-        $this->assertStringContainsString('"entity_id" in (1, 2)', $query['query']);
-        $this->assertSame(['product', $this->color->id], $query['bindings']);
+        $this->assertStringContainsString('"attribute_id" in (?)', $query['query']);
+        $this->assertSame(['product', 1, 2, $this->color->id], $query['bindings']);
     }
 
     public function test_each_entity_reads_for_itself_without_relationship_autoloading(): void
@@ -162,7 +174,7 @@ class FieldAutoloadingTest extends FeatureTestCase
             Product::create(['name' => 'Variant', 'parent_id' => $parent->id]);
         }
 
-        app(AttributeRegistry::class)->forget();
+        app(SchemaCache::class)->clear();
         $variants = Product::query()->whereNotNull('parent_id')->orderBy('id')->get()->withRelationshipAutoloading()->load('attribute_values');
 
         DB::flushQueryLog();
@@ -220,7 +232,7 @@ class FieldAutoloadingTest extends FeatureTestCase
             }
         });
 
-        $together = array_filter($queries, static fn (array $query): bool => str_contains($query['query'], '"entity_id" in (1, 2, 3, 4)'));
+        $together = array_filter($queries, static fn (array $query): bool => array_slice($query['bindings'], 1, 4) === [1, 2, 3, 4]);
 
         $this->assertCount(2, $together, 'One for each attribute, however many entities are written.');
         $this->assertSame(['for red', 'for green', 'for blue', 'for white'], Product::query()->orderBy('id')->get()->map->size->all());

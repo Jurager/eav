@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Jurager\Eav\Search\Index;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Jurager\Eav\Enums\IndexType;
+use Jurager\Eav\Models\Attribute;
 
 /**
  * The shape of an entity type's search index: its fields and what each may be used for.
@@ -43,11 +45,13 @@ class Index
 
     /**
      * @param  list<string>  $locales  Codes of the locales localized fields are indexed in.
+     * @param  Collection<int, Attribute>  $attributes  Attributes whose values the index holds, keyed by ID.
      */
     public function __construct(
         public readonly Model $model,
         public readonly string $entityType,
         private readonly array $locales = [],
+        public readonly Collection $attributes = new Collection,
     ) {
         $key = $this->field('id')
             ->using(static fn (Model $model): mixed => $model->getScoutKey())

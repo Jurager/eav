@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Eav\Observers;
 
 use Jurager\Eav\Models\Locale;
-use Jurager\Eav\Registries\LocaleRegistry;
+use Jurager\Eav\Registries\SchemaCache;
 use Jurager\Eav\Search\Index\Synchronizer;
 
 /**
@@ -14,19 +14,19 @@ use Jurager\Eav\Search\Index\Synchronizer;
 class LocaleObserver
 {
     public function __construct(
-        protected LocaleRegistry $registry,
+        protected SchemaCache $cache,
         protected Synchronizer $indexes,
     ) {}
 
     public function created(Locale $locale): void
     {
-        $this->registry->forget();
+        $this->cache->clear();
         $this->indexes->locales();
     }
 
     public function updated(Locale $locale): void
     {
-        $this->registry->forget();
+        $this->cache->clear();
 
         // Documents key localized values by locale code: a renamed code leaves them under the old one.
         if ($locale->wasChanged('code')) {
@@ -36,7 +36,7 @@ class LocaleObserver
 
     public function deleted(Locale $locale): void
     {
-        $this->registry->forget();
+        $this->cache->clear();
         $this->indexes->locales(documents: true);
     }
 }

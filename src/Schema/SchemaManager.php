@@ -72,7 +72,7 @@ class SchemaManager
             default => throw FluentBuilderException::unsupportedBatchBuilder($builders[0]::class),
         };
 
-        return $repository->batch(array_map(static fn (AttributeBuilder|EnumBuilder $builder): array => $builder->build(), $builders), $fireEvents);
+        return $repository->batch(array_map(static fn (SchemaBuilder $builder): array => $builder->build(), $builders), $fireEvents);
     }
 
     public function findAttribute(int $id): Attribute
