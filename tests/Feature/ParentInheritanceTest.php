@@ -417,7 +417,7 @@ class ParentInheritanceTest extends FeatureTestCase
         $variant->getRelation('attribute_values')->push($unrelated);
 
         $reader = $this->app->make(\Jurager\Eav\Attributes\EntityValues::class, ['entity' => $variant]);
-        $rows = $reader->of([$title->id]);
+        $rows = $reader->of(collect([$title]));
 
         $this->assertCount(1, $rows);
         $this->assertSame('Inherited title', $rows->first()->value_text);
@@ -430,7 +430,7 @@ class ParentInheritanceTest extends FeatureTestCase
         DB::enableQueryLog();
         DB::flushQueryLog();
 
-        $this->assertCount(0, $reader->of([]));
+        $this->assertCount(0, $reader->of(collect()));
         $this->assertSame([], DB::getQueryLog());
     }
 

@@ -18,7 +18,6 @@ use Jurager\Eav\Enums\HeldBy;
 use Jurager\Eav\Fields\Field;
 use Jurager\Eav\Fields\FieldFactory;
 use Jurager\Eav\Models\Attribute;
-use Jurager\Eav\Models\Scopes\ActiveLocaleScope;
 use Jurager\Eav\Relations\FieldValues;
 
 /**
@@ -47,26 +46,30 @@ class EntityValues
     /**
      * Rows of the given attributes.
      *
-     * @param  list<int|string>  $attributeIds
+     * @param  Collection<int, Attribute>  $attributes
      * @return Collection<int, Model>
      */
-    public function of(array $attributeIds): Collection
+    public function of(Collection $attributes): Collection
     {
-        if ($attributeIds === []) {
+        if ($attributes->isEmpty()) {
             return new EloquentCollection;
         }
+
+        $attributeIds = $attributes->pluck('id')->all();
 
         if (($loaded = $this->loaded($attributeIds)) !== null) {
             return $loaded->values();
         }
 
-        if (($prefetched = $this->prefetched($attributeIds)) !== null) {
+        $translated = $attributes->contains('localizable', true);
+
+        if (($prefetched = $this->prefetched($attributeIds, $translated)) !== null) {
             return $prefetched;
         }
 
         return $this->query()
             ->whereIn('attribute_id', $attributeIds)
-            ->with(['translations' => fn ($query) => $query->withoutGlobalScope(ActiveLocaleScope::class)])
+            ->when($translated, FieldValues::withTranslations(...))
             ->get();
     }
 
@@ -199,15 +202,17 @@ class EntityValues
      * Each entity gets an attribute this way once: a field that asks again needs what is stored now.
      *
      * @param  list<int|string>  $attributeIds
+     * @param  bool  $translated  Whether any of the attributes keeps its values in translations.
      * @return Collection<int, Model>|null
      */
-    private function prefetched(array $attributeIds): ?Collection
+    private function prefetched(array $attributeIds, bool $translated): ?Collection
     {
         $this->dropStaleRows();
         $unread = $this->unread($attributeIds);
 
         if ($unread !== []) {
             FieldValues::$requested = $unread;
+            FieldValues::$translated = $translated;
             $this->autoloads($this->entity, FieldValues::NAME);
         }
 
@@ -300,13 +305,24 @@ class EntityValues
         foreach ($incomplete as $row) {
             if ($row->hasRelationAutoloadCallback()) {
                 $row->attribute?->type;
+            }
+        }
+
+        if ($incomplete->isEmpty()) {
+            return;
+        }
+
+        $rows->loadMissing('attribute.type');
+
+        foreach ($incomplete as $row) {
+            if ($row->attribute?->localizable === false) {
+                $row->setRelation('translations', new EloquentCollection);
+            } elseif ($row->hasRelationAutoloadCallback()) {
                 $row->translations;
             }
         }
 
-        if ($incomplete->isNotEmpty()) {
-            $rows->loadMissing(['attribute.type', 'translations']);
-        }
+        $rows->loadMissing('translations');
     }
 
     /**

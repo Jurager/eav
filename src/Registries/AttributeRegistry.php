@@ -83,6 +83,17 @@ class AttributeRegistry
     }
 
     /**
+     * Get this request's copies of every definition of an entity type, in schema order.
+     *
+     * @return Collection<int, Attribute>
+     */
+    public function definitions(string $entityType): Collection
+    {
+        // A collection of the model loads what is read on one copy for all of them.
+        return (new Eav::$attributeModel)->newCollection($this->all($entityType)->map($this->own(...))->values()->all());
+    }
+
+    /**
      * Determine if the registry has the given attribute for the given entity type.
      */
     public function has(string $entityType, int $id): bool

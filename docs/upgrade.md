@@ -3,6 +3,10 @@ title: Upgrade guide
 weight: 95
 ---
 
+## Upgrading from 2.0
+
+`attach()` leaves values that are the same as the stored ones alone. It used to write them again and to dispatch `EntityValuesChanged`, so a listener that relies on the event after every save now gets it only when something changed.
+
 ## Upgrading from 1.0.28
 
 Fields read their values for every model [loaded together](eager-loading.md#reading-fields-of-a-collection) and definitions are kept between requests as soon as they were read once. Nothing has to be changed for that. Check the following:

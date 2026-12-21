@@ -84,15 +84,23 @@ class FieldAutoloadingTest extends FeatureTestCase
 
     public function test_translations_of_listed_values_are_read_for_every_entity_loaded_together(): void
     {
-        $products = $this->products(['red', 'green', 'blue'])->load('attribute_values');
+        $en = $this->createLocale('en');
+        $title = $this->createAttribute($this->type, ['code' => 'title', 'localizable' => true]);
+
+        foreach (['First', 'Second', 'Third'] as $label) {
+            $this->store($this->createProduct(), $title, null)->translations()->attach($en->id, ['label' => $label]);
+        }
+
+        app(LocaleRegistry::class)->set(['en']);
+        $products = Product::query()->orderBy('id')->get()->withRelationshipAutoloading()->load('attribute_values');
 
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $listed = $products->map(static fn (Product $product): array => $product->eav()->values()->pluck('value')->all())->all();
+        $listed = $products->map(static fn (Product $product): array => $product->eav()->values()->map(static fn (EntityAttribute $row): string => $row->translations->sole()->pivot->label)->all())->all();
         $queries = array_filter(array_column(DB::getQueryLog(), 'query'), static fn (string $sql): bool => str_contains($sql, '"entity_translations"'));
         DB::disableQueryLog();
 
-        $this->assertSame([['red'], ['green'], ['blue']], $listed);
+        $this->assertSame([['First'], ['Second'], ['Third']], $listed);
         $this->assertCount(1, $queries);
     }
 

@@ -168,10 +168,7 @@ class EntitySchema
     private function load(): Collection
     {
         if ($this->scope === null) {
-            return $this->schemas->resolve(
-                "{$this->entityType}:all",
-                fn () => Eav::$attributeModel::query()->forEntity($this->entityType)->ordered()->get(),
-            );
+            return $this->registry->definitions($this->entityType);
         }
 
         $scope = $this->scope->attributeScopeIds();
@@ -182,15 +179,11 @@ class EntitySchema
             function (): Collection {
                 $ids = $this->idsInScope();
 
-                if ($ids === []) {
-                    return new EloquentCollection;
-                }
-
-                return Eav::$attributeModel::query()
-                    ->forEntity($this->entityType)
-                    ->when($ids !== null, fn ($query) => $query->whereKey(array_keys($ids)))
-                    ->ordered()
-                    ->get();
+                return match ($ids) {
+                    null => $this->registry->definitions($this->entityType),
+                    [] => new EloquentCollection,
+                    default => Eav::$attributeModel::query()->forEntity($this->entityType)->whereKey(array_keys($ids))->ordered()->get(),
+                };
             },
         );
     }

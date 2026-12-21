@@ -218,10 +218,11 @@ class AttributeManager
     public function attach(array $fields): void
     {
         $this->assertAvailable($fields);
+        $changed = array_filter($fields, $this->differsFromStored(...), ARRAY_FILTER_USE_BOTH);
         $this->fields = [...$this->fields, ...$fields];
         $this->dirty = array_diff_key($this->dirty, $fields);
 
-        $this->persister->persist($this->filled($fields));
+        $this->persister->persist($this->filled($changed));
     }
 
     /**
@@ -338,7 +339,7 @@ class AttributeManager
             return;
         }
 
-        $rows = $this->values->of($attributes->pluck('id')->all())->groupBy('attribute_id');
+        $rows = $this->values->of($attributes)->groupBy('attribute_id');
 
         foreach ($attributes as $attribute) {
             $field = $this->schema->make($attribute, $this->entity);
@@ -346,6 +347,19 @@ class AttributeManager
 
             $this->fields[$attribute->code] = $field;
         }
+    }
+
+    /**
+     * Determine if a field holds anything but the value this manager read from storage.
+     */
+    private function differsFromStored(Field $field, string $code): bool
+    {
+        $stored = $this->fields[$code] ?? null;
+
+        return $stored === null
+            || $stored === $field
+            || $this->isDirty($code)
+            || $stored->toStorage() !== $field->toStorage();
     }
 
     /**

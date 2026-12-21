@@ -31,6 +31,43 @@ class SparseSchemaLoadingTest extends FeatureTestCase
         $this->assertSame(['field_1', 'field_2'], $retrieved);
     }
 
+    public function test_validating_reads_the_definitions_once_for_every_request(): void
+    {
+        $this->seedSchema();
+        $product = $this->createProduct();
+        $product->validate([['code' => 'field_1', 'values' => 'first']]);
+        $this->app->forgetScopedInstances();
+        $retrieved = 0;
+        Attribute::retrieved(function () use (&$retrieved): void {
+            $retrieved++;
+        });
+
+        $fields = Product::query()->findOrFail($product->id)->validate([['code' => 'field_2', 'values' => 'second']]);
+
+        $this->assertSame(['field_2'], array_keys($fields));
+        $this->assertSame(0, $retrieved);
+    }
+
+    public function test_values_that_are_not_localizable_are_read_without_translations(): void
+    {
+        $this->seedSchema();
+        $product = $this->createProduct();
+        EntityAttribute::create(['entity_id' => $product->id, 'entity_type' => 'product', 'attribute_id' => 1, 'value_text' => 'stored']);
+        $products = Product::query()->with('attribute_values')->get();
+        $tables = [];
+        DB::listen(function ($query) use (&$tables): void {
+            $tables[] = str_contains($query->sql, 'entity_translations');
+        });
+
+        $values = $products->first()->eav()->values();
+        $value = Product::query()->findOrFail($product->id)->eav()->value('field_1');
+
+        $this->assertSame('stored', $values->sole()->value);
+        $this->assertCount(0, $values->sole()->translations);
+        $this->assertSame('stored', $value);
+        $this->assertNotContains(true, $tables);
+    }
+
     public function test_discovering_a_field_type_does_not_hydrate_unrelated_schema_definitions(): void
     {
         $this->seedSchema();

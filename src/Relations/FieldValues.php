@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Jurager\Eav\Relations;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -25,6 +26,9 @@ class FieldValues extends Relation
 
     /** @var list<int|string> Attributes the next load reads: Laravel creates the relation itself, by name. */
     public static array $requested = [];
+
+    /** Whether the values of any requested attribute are kept in translations. */
+    public static bool $translated = true;
 
     /** @var list<int|string> */
     private readonly array $attributeIds;
@@ -66,7 +70,15 @@ class FieldValues extends Relation
             ->where('entity_type', $entityType)
             ->whereIn('attribute_id', $this->attributeIds)
             ->orderBy($this->related->getKeyName())
-            ->with(['translations' => static fn ($query) => $query->withoutGlobalScope(ActiveLocaleScope::class)]);
+            ->when(self::$translated, self::withTranslations(...));
+    }
+
+    /**
+     * Load the labels of the rows in every language, active or not.
+     */
+    public static function withTranslations(Builder $query): Builder
+    {
+        return $query->with(['translations' => static fn ($translations) => $translations->withoutGlobalScope(ActiveLocaleScope::class)]);
     }
 
     public function initRelation(array $models, $relation): array

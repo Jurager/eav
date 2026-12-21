@@ -252,4 +252,45 @@ class WriteSafetyTest extends FeatureTestCase
 class ValuesOnOwnConnection extends EntityAttribute
 {
     protected $connection = 'values';
+
+    public function test_attaching_the_stored_value_writes_nothing(): void
+    {
+        $this->createAttribute($this->text, ['code' => 'color']);
+        $this->createProduct()->eav()->set('color', 'red')->save();
+        $product = Product::query()->sole();
+        $fields = $product->validate([['code' => 'color', 'values' => 'red']]);
+        Event::fake([EntityValuesChanged::class]);
+        DB::enableQueryLog();
+
+        $product->eav()->attach($fields);
+
+        $this->assertSame([], DB::getQueryLog());
+        Event::assertNotDispatched(EntityValuesChanged::class);
+    }
+
+    public function test_attaching_writes_the_changed_values_only(): void
+    {
+        $color = $this->createAttribute($this->text, ['code' => 'color']);
+        $size = $this->createAttribute($this->text, ['code' => 'size']);
+        $this->createProduct()->eav()->set('color', 'red')->set('size', 'M')->save();
+        EntityAttribute::query()->update(['updated_at' => '2020-01-01 00:00:00']);
+        $product = Product::query()->sole();
+
+        $product->eav()->attach($product->validate([['code' => 'color', 'values' => 'blue'], ['code' => 'size', 'values' => 'M']]));
+
+        $this->assertSame('blue', EntityAttribute::query()->where('attribute_id', $color->id)->value('value_text'));
+        $this->assertSame('2020', EntityAttribute::query()->where('attribute_id', $size->id)->sole()->updated_at->format('Y'));
+    }
+
+    public function test_attaching_the_stored_value_over_an_unsaved_one_keeps_the_stored(): void
+    {
+        $this->createAttribute($this->text, ['code' => 'color']);
+        $this->createProduct()->eav()->set('color', 'red')->save();
+        $product = Product::query()->sole();
+        $product->eav()->set('color', 'blue');
+
+        $product->eav()->attach($product->validate([['code' => 'color', 'values' => 'blue']]));
+
+        $this->assertSame('blue', Product::query()->sole()->eav()->value('color'));
+    }
 }
